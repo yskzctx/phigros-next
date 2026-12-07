@@ -2,7 +2,6 @@ package com.phigros.next;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import de.robv.android.xposed.XSharedPreferences;
 
 /**
  * Unified settings & optional save-request queue shared between:
@@ -17,6 +16,12 @@ import de.robv.android.xposed.XSharedPreferences;
 public final class Store {
     public static final String MODULE_PKG = "com.phigros.next";
     public static final String PREFS_NAME = "config";
+
+    /**
+     * Set true at startup by OfflineApplication in the standalone offline modded edition.
+     * In embedded mode, no Xposed API is present and all preferences live locally in MODE_PRIVATE.
+     */
+    public static volatile boolean EMBEDDED_OFFLINE_MODE = false;
 
     public static final int TRIGGER_FLOATING = 0;
     public static final int TRIGGER_VOLUME = 1;
@@ -84,6 +89,10 @@ public final class Store {
 
     @SuppressWarnings("deprecation")
     public static SharedPreferences openModulePrefs(Context context, boolean[] outWorldReadable) {
+        if (EMBEDDED_OFFLINE_MODE) {
+            if (outWorldReadable != null && outWorldReadable.length > 0) outWorldReadable[0] = true;
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        }
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
             if (outWorldReadable != null && outWorldReadable.length > 0) outWorldReadable[0] = true;
@@ -102,17 +111,32 @@ public final class Store {
         return s;
     }
 
+    /** Isolated helper so ART never resolves XSharedPreferences in embedded offline mode. */
+    private static final class XposedPrefsReader {
+        static Store readModule() {
+            try {
+                de.robv.android.xposed.XSharedPreferences xsp =
+                        new de.robv.android.xposed.XSharedPreferences(MODULE_PKG, PREFS_NAME);
+                xsp.makeWorldReadable();
+                xsp.reload();
+                if (xsp.getFile() != null && xsp.getFile().canRead()) {
+                    Store mod = readFrom(xsp);
+                    mod.worldReadable = true;
+                    return mod;
+                }
+            } catch (Throwable ignored) {}
+            return null;
+        }
+    }
+
     public static Store load(Context hostContext) {
-        Store mod = null;
-        try {
-            XSharedPreferences xsp = new XSharedPreferences(MODULE_PKG, PREFS_NAME);
-            xsp.makeWorldReadable();
-            xsp.reload();
-            if (xsp.getFile() != null && xsp.getFile().canRead()) {
-                mod = readFrom(xsp);
-                mod.worldReadable = true;
-            }
-        } catch (Throwable ignored) {}
+        Store mod;
+        if (EMBEDDED_OFFLINE_MODE) {
+            mod = readFrom(hostContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
+            mod.worldReadable = true;
+        } else {
+            mod = XposedPrefsReader.readModule();
+        }
         SharedPreferences localSp = hostContext.getSharedPreferences("phigros_next", Context.MODE_PRIVATE);
         Store local = readFrom(localSp);
         if (mod == null) return local;

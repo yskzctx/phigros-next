@@ -16,8 +16,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 class HomeActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_FORCE_CONSOLE = "phigros_next_force_console"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Store.EMBEDDED_OFFLINE_MODE
+            && !intent.getBooleanExtra(EXTRA_FORCE_CONSOLE, false)
+            && getSharedPreferences("phigros_next_ui", MODE_PRIVATE).getBoolean("disclaimer_accepted_v1", false)
+            && Store.loadModule(this).autoLaunchGame
+        ) {
+            OfflineUnityActivity.launch(this)
+            finish()
+            return
+        }
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()

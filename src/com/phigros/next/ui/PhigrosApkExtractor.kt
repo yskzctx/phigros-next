@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.LruCache
 import com.phigros.next.ModuleAssets
 import com.phigros.next.RksEngine
+import com.phigros.next.Store
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -169,7 +170,8 @@ object PhigrosApkExtractor {
 
     fun inspectInstalledApk(context: Context): InstalledApkStamp? {
         return try {
-            val pi = context.packageManager.getPackageInfo(PHIGROS_PKG, 0)
+            val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
+            val pi = context.packageManager.getPackageInfo(targetPkg, 0)
             val ai = pi.applicationInfo ?: return null
             val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
             InstalledApkStamp(

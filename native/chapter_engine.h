@@ -200,8 +200,32 @@ static atomic_int ch_data_rev;
 static atomic_int ch_active_diff_idx;
 static int ch_applied_gi_rev = 0;
 static void *ch_last_gi = NULL;
+/*
+ * Set when chapter data is committed AFTER GameInformation.Awake already ran.
+ * ch_patch_game_info is then re-driven from the Unity main thread (every hook entry + every
+ * AddressableAudioSource.Update) until it succeeds, instead of silently never injecting again.
+ * This is the root cause of "custom chapters sometimes don't show up".
+ */
+static atomic_int ch_repatch_pending;
 static void *ch_cached_clip = NULL;
 static char ch_cached_clip_key[128] = {0};
+
+/*
+ * Pre-decoded song audio, published by the module's sync thread from .pnxp files that were decoded
+ * at "保存并应用" time. When a song has an entry here, the set_Clip hook uploads it immediately on
+ * both the preview and the play path, so MediaCodec never runs on the Unity main thread.
+ * Guarded by ch_lock; each record owns its pcm buffer until ch_clear_data_locked frees it.
+ */
+#define MAX_PREDECODED_AUDIO 64
+typedef struct {
+    char key[160];
+    int16_t *pcm;
+    size_t len;
+    int rate;
+    int ch;
+} PredecodedAudio;
+static PredecodedAudio ch_predecoded[MAX_PREDECODED_AUDIO];
+static int ch_predecoded_count = 0;
 
 static pthread_mutex_t ch_pcm_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t ch_diag_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -305,6 +329,8 @@ static void ch_clear_data_locked(void) {
     ch_cover_count = 0;
     ch_cached_clip = NULL;
     ch_cached_clip_key[0] = '\0';
+    for (int i = 0; i < ch_predecoded_count; i++) free(ch_predecoded[i].pcm);
+    ch_predecoded_count = 0;
     pthread_mutex_lock(&ch_pcm_lock);
     atomic_fetch_add_explicit(&ch_audio_req_gen, 1, memory_order_acq_rel);
     atomic_store_explicit(&ch_audio_ready_gen, 0, memory_order_release);
@@ -951,6 +977,7 @@ static void ch_patch_game_info(uintptr_t base, void *gi) {
 
     ch_last_gi = gi;
     ch_applied_gi_rev = rev;
+    atomic_store_explicit(&ch_repatch_pending, 0, memory_order_release);
     pthread_mutex_unlock(&ch_lock);
 }
 
@@ -1202,6 +1229,19 @@ static void ch_decode_audio_sync_from_java(const char *key, int gen) {
 
 /* ---- Chapter & Chart Hook Implementations ---- */
 
+/* Must be called from the Unity main thread only. */
+static void ch_try_repatch_pending(void) {
+    if (!atomic_load_explicit(&ch_repatch_pending, memory_order_acquire)) return;
+    if (!il2cpp_base || !ch_ensure_api(il2cpp_base)) return;
+    fn_gi_get_main getMain = (fn_gi_get_main) (il2cpp_base + CH_RVA_GAMEINFO_GET_MAIN);
+    void *gi = getMain(NULL);
+    if (!gi) return;
+    ch_patch_game_info(il2cpp_base, gi);
+    if (atomic_load_explicit(&ch_repatch_pending, memory_order_acquire)) {
+        ch_diag_log("repaint pending: patched GameInformation after late commit");
+    }
+}
+
 static void ch_gi_awake_hook(void *gi, const void *method) {
     ch_gi_awake_original(gi, method);
     if (gi && il2cpp_base) {
@@ -1210,6 +1250,7 @@ static void ch_gi_awake_hook(void *gi, const void *method) {
 }
 
 static void ch_chsel_start_hook(void *cs, const void *method) {
+    ch_try_repatch_pending();
     if (cs && il2cpp_base && atomic_load_explicit(&ch_data_rev, memory_order_acquire) > 0) {
         if (!ch_ensure_api(il2cpp_base)) {
             ch_chsel_start_original(cs, method);
@@ -1473,6 +1514,38 @@ static void ch_audio_setclip_hook(void *src, Il2CppStringObj *key, const void *m
                 return;
             }
 
+            /* Pre-decoded PCM from the applied bundle: upload right away, no decoding at all. */
+            bool predecodedFound = false;
+            {
+                long long uploadMs = 0;
+                void *clip = NULL;
+                /*
+                 * Hold ch_lock across the upload: a concurrent chapter re-sync could otherwise
+                 * ch_clear_data_locked() this buffer while it is still being read. ch_lock is
+                 * recursive and ch_upload_pcm_to_clip never takes it, so this is safe.
+                 */
+                pthread_mutex_lock(&ch_lock);
+                for (int i = 0; i < ch_predecoded_count; i++) {
+                    if (strcmp(ch_predecoded[i].key, lookupKey) == 0 && ch_predecoded[i].pcm) {
+                        predecodedFound = true;
+                        clip = ch_upload_pcm_to_clip(il2cpp_base, lookupKey, ch_predecoded[i].pcm,
+                                                     ch_predecoded[i].len, ch_predecoded[i].rate,
+                                                     ch_predecoded[i].ch, &uploadMs);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&ch_lock);
+                if (clip) {
+                    ch_set_ref(src, (char *) src + 0x20, key);
+                    ch_attach_clip_to_source(il2cpp_base, src, clip);
+                    ch_diag_log("audio pre-decoded READY key=%s (decode=0ms upload=%lldms)", lookupKey, uploadMs);
+                    return;
+                }
+                if (predecodedFound) {
+                    ch_diag_log("audio pre-decoded upload FAILED key=%s; falling back to decode", lookupKey);
+                }
+            }
+
             if (isPreview) {
                 bool retargeted = false;
                 int reqGen = 0;
@@ -1591,6 +1664,8 @@ static void ch_audio_setclip_hook(void *src, Il2CppStringObj *key, const void *m
 }
 
 static void ch_audio_update_hook(void *src, const void *method) {
+    /* Cheap per-frame pump: completes a chapter injection that raced GameInformation.Awake. */
+    ch_try_repatch_pending();
     int readyGen = atomic_load_explicit(&ch_audio_ready_gen, memory_order_acquire);
     if (readyGen != 0 && src && il2cpp_base) {
         int16_t *pcm = NULL;

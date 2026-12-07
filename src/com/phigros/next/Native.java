@@ -128,6 +128,13 @@ public final class Native {
         if (loaded && rgba != null) uploadChapterCoverNative(key, rgba, w, h);
     }
 
+    /** Hands pre-decoded song PCM (from a .pnxp file) to native so playback never decodes. */
+    public static void publishPredecodedAudio(String key, int sampleRate, int channels, short[] samples) {
+        if (loaded && samples != null && samples.length > 0) {
+            publishPredecodedAudioNative(key, sampleRate, channels, samples);
+        }
+    }
+
     public static void commitChapters(int rev) {
         if (loaded) commitChaptersNative(rev);
     }
@@ -190,6 +197,7 @@ public final class Native {
     private static native void addChapterConfigNative(String code, boolean builtIn, boolean hidden,
             String title, String subTitle, String coverKey, String[] songIds);
     private static native void uploadChapterCoverNative(String key, byte[] rgba, int w, int h);
+    private static native void publishPredecodedAudioNative(String key, int sampleRate, int channels, short[] samples);
     private static native void commitChaptersNative(int rev);
     private static native boolean isAudioGenCurrentNative(int gen);
     private static native boolean pcmStageBeginNative(int gen, int sampleRate, int channels, int expectedSamples);

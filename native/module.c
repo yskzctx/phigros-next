@@ -716,6 +716,7 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_clearChaptersNative(JNIEnv *
     pthread_mutex_lock(&ch_lock);
     ch_clear_data_locked();
     atomic_store_explicit(&ch_data_rev, 0, memory_order_release);
+    atomic_store_explicit(&ch_repatch_pending, 0, memory_order_release);
     pthread_mutex_unlock(&ch_lock);
 }
 
@@ -828,6 +829,45 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_addChapterConfigNative(
     if (jTitle) (*env)->ReleaseStringUTFChars(env, jTitle, tit);
     if (jSub) (*env)->ReleaseStringUTFChars(env, jSub, sub);
     if (jCoverKey) (*env)->ReleaseStringUTFChars(env, jCoverKey, ck);
+}
+
+/*
+ * Publishes pre-decoded PCM for one custom song (decoded by the module at apply time and read
+ * from a .pnxp file by the game-side sync thread). The set_Clip hook then uploads it directly for
+ * both preview and play, so MediaCodec never runs on the Unity main thread. Ownership of the
+ * samples transfers to native.
+ */
+JNIEXPORT void JNICALL Java_com_phigros_next_Native_publishPredecodedAudioNative(
+        JNIEnv *env, jclass type, jstring jKey, jint sampleRate, jint channels, jshortArray samples) {
+    (void) type;
+    if (!jKey || !samples || sampleRate <= 0 || channels <= 0) return;
+    jsize n = (*env)->GetArrayLength(env, samples);
+    if (n <= 0) return;
+    int16_t *copy = (int16_t *) malloc((size_t) n * sizeof(int16_t));
+    if (!copy) return;
+    (*env)->GetShortArrayRegion(env, samples, 0, n, (jshort *) copy);
+    const char *key = (*env)->GetStringUTFChars(env, jKey, NULL);
+    if (!key) { free(copy); return; }
+
+    pthread_mutex_lock(&ch_lock);
+    int slot = -1;
+    for (int i = 0; i < ch_predecoded_count; i++) {
+        if (strcmp(ch_predecoded[i].key, key) == 0) { slot = i; break; }
+    }
+    if (slot < 0 && ch_predecoded_count < MAX_PREDECODED_AUDIO) slot = ch_predecoded_count++;
+    if (slot >= 0) {
+        free(ch_predecoded[slot].pcm);
+        snprintf(ch_predecoded[slot].key, sizeof(ch_predecoded[slot].key), "%s", key);
+        ch_predecoded[slot].pcm = copy;
+        ch_predecoded[slot].len = (size_t) n;
+        ch_predecoded[slot].rate = sampleRate;
+        ch_predecoded[slot].ch = channels;
+        copy = NULL;
+    }
+    pthread_mutex_unlock(&ch_lock);
+
+    (*env)->ReleaseStringUTFChars(env, jKey, key);
+    free(copy);
 }
 
 JNIEXPORT void JNICALL Java_com_phigros_next_Native_uploadChapterCoverNative(
@@ -980,6 +1020,12 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_commitChaptersNative(JNIEnv 
         }
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     }
+    /*
+     * Publish the new revision and request a main-thread re-injection. GameInformation.Awake may
+     * have already fired before this commit (slow cross-process bundle pull), in which case the
+     * custom content would never be injected without the pending flag.
+     */
+    atomic_store_explicit(&ch_repatch_pending, 1, memory_order_release);
     atomic_store_explicit(&ch_data_rev, rev > 0 ? rev : 1, memory_order_release);
 }
 

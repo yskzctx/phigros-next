@@ -125,7 +125,7 @@ public final class InGameMenuHost {
      * ======================================================================== */
 
     private static boolean isTargetActivity(Activity activity) {
-        return activity != null && "com.unity3d.player.UnityPlayerActivity".equals(activity.getClass().getName());
+        return Host.isGameActivity(activity);
     }
 
     public static void onActivityResumed(final Activity activity) {
@@ -2086,6 +2086,29 @@ public final class InGameMenuHost {
             }
         });
         root.addView(alphaCard, marginBottomLp(act, 8));
+
+        if (Store.EMBEDDED_OFFLINE_MODE) {
+            TextView consoleBtn = new TextView(act);
+            consoleBtn.setText("返回独立控制台（存档 / 皮肤 / 自制谱）");
+            consoleBtn.setGravity(Gravity.CENTER);
+            consoleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            consoleBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            consoleBtn.setTextColor(InGameMenuWidgets.ACCENT_CYAN);
+            consoleBtn.setBackground(InGameMenuWidgets.roundRect(act, 0x1A38BDF8, 0x4438BDF8, 10));
+            consoleBtn.setPadding(InGameMenuWidgets.dp(act, 12), InGameMenuWidgets.dp(act, 10),
+                    InGameMenuWidgets.dp(act, 12), InGameMenuWidgets.dp(act, 10));
+            InGameMenuWidgets.attachPressFeedback(consoleBtn);
+            consoleBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    setMenuOpen(act, false);
+                    Intent i = new Intent(act, HomeActivity.class);
+                    i.putExtra(HomeActivity.EXTRA_FORCE_CONSOLE, true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    act.startActivity(i);
+                }
+            });
+            root.addView(consoleBtn, marginBottomLp(act, 8));
+        }
 
         // One-tap Reset All Assists to Draft
         TextView panicBtn = new TextView(act);

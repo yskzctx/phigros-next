@@ -93,6 +93,7 @@ fun PhigrosSaveTab(
     saveOp: Int,
     saveRequestId: Long,
     saveTag: String,
+    externalRefreshTick: Int = 0,
     targetRksInput: String,
     onTargetRksInput: (String) -> Unit,
     onQueueSave: (op: Int, rks: Float?, tag: String?) -> Unit
@@ -149,7 +150,7 @@ fun PhigrosSaveTab(
         }
     }
 
-    LaunchedEffect(refreshTick) {
+    LaunchedEffect(refreshTick, externalRefreshTick) {
         withContext(Dispatchers.IO) {
             val status = PhigrosBackendBridge.readLiveStatus(context)
             val snaps = SaveBridgeProvider.listSnapshotsWithStats(context)
@@ -296,7 +297,7 @@ fun PhigrosSaveTab(
                                 text = "启动 Phigros 生效",
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
                                 modifier = Modifier.weight(1.4f),
-                                onClick = { SystemDiagnostics.launchTarget(context, TARGET_PHIGROS_PKG, "Phigros") }
+                                onClick = { PhigrosBackendBridge.launchGame(context) }
                             )
                         }
                     }
@@ -746,7 +747,11 @@ fun PhigrosSaveTab(
                     )
                     SuperArrow(
                         title = "同步当前游戏存档",
-                        summary = "下次启动 Phigros 时自动抓取一份原档到本列表并计算 RKS",
+                        summary = if (Store.EMBEDDED_OFFLINE_MODE) {
+                            "立即读取当前离线版原档并生成快照，同时计算真实 RKS"
+                        } else {
+                            "下次启动 Phigros 时自动抓取一份原档到本列表并计算 RKS"
+                        },
                         startAction = {
                             Icon(
                                 imageVector = MiuixIcons.Refresh,
@@ -757,7 +762,9 @@ fun PhigrosSaveTab(
                         },
                         onClick = {
                             onQueueSave(Store.SAVE_OP_SYNC, null, "sync")
-                            Toast.makeText(context, "已登记同步，打开一次 Phigros 即可拉取原档", Toast.LENGTH_SHORT).show()
+                            if (!Store.EMBEDDED_OFFLINE_MODE) {
+                                Toast.makeText(context, "已登记同步，打开一次 Phigros 即可拉取原档", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 } else {
@@ -820,7 +827,7 @@ fun PhigrosSaveTab(
                 onClick = { confirmAction = null }
             )
             TextButton(
-                text = "确认并排队",
+                text = if (Store.EMBEDDED_OFFLINE_MODE) "立即执行" else "确认并排队",
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -836,7 +843,9 @@ fun PhigrosSaveTab(
                         null -> {}
                     }
                     confirmAction = null
-                    Toast.makeText(context, "已准备好，重启 Phigros 后自动生效", Toast.LENGTH_SHORT).show()
+                    if (!Store.EMBEDDED_OFFLINE_MODE) {
+                        Toast.makeText(context, "已准备好，重启 Phigros 后自动生效", Toast.LENGTH_SHORT).show()
+                    }
                 }
             )
         }
@@ -886,7 +895,9 @@ fun PhigrosSaveTab(
                             val tag = newSnapshotName.trim().ifEmpty { "Phigros-backup" }
                             onQueueSave(Store.SAVE_OP_SNAPSHOT, null, tag)
                             showNewSnapshotDialog = false
-                            Toast.makeText(context, "已登记导出「$tag.xml」到 $backupDirDisplay，打开 Phigros 生效", Toast.LENGTH_LONG).show()
+                            if (!Store.EMBEDDED_OFFLINE_MODE) {
+                                Toast.makeText(context, "已登记导出「$tag.xml」到 $backupDirDisplay，打开 Phigros 生效", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 )
@@ -914,7 +925,9 @@ fun PhigrosSaveTab(
                     if (snap != null) {
                         onQueueSave(Store.SAVE_OP_RESTORE_NAMED, null, snap.fileName)
                         selectedSnapshot = null
-                        Toast.makeText(context, "已排队恢复「${snap.displayName}」，重启 Phigros 生效", Toast.LENGTH_SHORT).show()
+                        if (!Store.EMBEDDED_OFFLINE_MODE) {
+                            Toast.makeText(context, "已排队恢复「${snap.displayName}」，重启 Phigros 生效", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             )

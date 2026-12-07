@@ -17,6 +17,8 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.OutputStreamWriter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.zip.ZipEntry
@@ -48,6 +50,233 @@ object PhiraChartBundleBuilder {
     const val BUNDLE_FORMAT_VERSION = 3
     private val BUNDLE_LOCK = Any()
     private const val BEAT_EPS = 1e-6
+
+    /**
+     * Per-chart conversion cache. "保存并应用" used to re-convert every custom chart from scratch
+     * each time; now a chart whose source file is unchanged is copied from its cached result.
+     * Key = source path + size + mtime, so editing or replacing the chart invalidates automatically.
+     */
+    private fun chartCacheDir(ctx: Context): File =
+        File(appliedBundleFile(ctx).parentFile, "chart_cache").apply { mkdirs() }
+
+    /** Bump when conversion output could change for the same input (algorithm fixes). */
+    private const val CONVERTER_REV = 1
+
+    private fun chartCacheKey(slotId: String, srcPath: String, srcSize: Long, srcMtime: Long): String {
+        val raw = "$slotId|$srcPath|$srcSize|$srcMtime|v$CONVERTER_REV"
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(StandardCharsets.UTF_8))
+        val sb = StringBuilder(64)
+        for (b in d) sb.append(String.format(Locale.US, "%02x", b.toInt() and 0xFF))
+        return sb.toString()
+    }
+
+    private class ResolvedChartSource(val path: String, val size: Long, val mtime: Long)
+
+    /** The single file whose bytes determine the conversion result (standalone chart file, or the .pez). */
+    private fun resolveChartSource(slot: ChartDifficultySlot, pkgMeta: PrimaryPkgMeta): ResolvedChartSource? {
+        if (slot.chartFilePath.isNotBlank()) {
+            val f = File(slot.chartFilePath)
+            if (f.isFile && f.length() > 16L) return ResolvedChartSource(f.absolutePath, f.length(), f.lastModified())
+        }
+        val z = pkgMeta.pkgZip ?: return null
+        return if (z.isFile) ResolvedChartSource(z.absolutePath, z.length(), z.lastModified()) else null
+    }
+
+    /**
+     * Writes the converted chart for [slot] to [out], reusing the on-disk cache when the source is
+     * unchanged. Returns the cache key so the caller can keep it alive during pruning.
+     * The slot id is part of the key: one .pez may hold several charts (one per difficulty), and
+     * they must never share a cache entry.
+     */
+    private fun writeConvertedChart(ctx: Context, slot: ChartDifficultySlot, pkgMeta: PrimaryPkgMeta,
+                                    out: OutputStream, src: ResolvedChartSource): String {
+        val key = chartCacheKey(slot.id, src.path, src.size, src.mtime)
+        val cached = File(chartCacheDir(ctx), key)
+        if (cached.isFile && cached.length() > 16L) {
+            FileInputStream(cached).use { it.copyTo(out, 65536) }
+            return key
+        }
+        val tmp = File(cached.parentFile, "$key.tmp")
+        try {
+            FileOutputStream(tmp).use { fos -> streamConvertDifficultyChart(slot, pkgMeta, fos) }
+            if (tmp.length() > 16L && !tmp.renameTo(cached)) tmp.delete()
+        } catch (t: Throwable) {
+            runCatching { tmp.delete() }
+            throw t
+        }
+        FileInputStream(cached).use { it.copyTo(out, 65536) }
+        return key
+    }
+
+    /** Drops cache entries that no longer correspond to any current chart. */
+    private fun pruneChartCache(ctx: Context, liveKeys: Set<String>) {
+        runCatching {
+            chartCacheDir(ctx).listFiles()?.forEach { f -> if (f.isFile && f.name !in liveKeys) f.delete() }
+        }
+    }
+
+    /* ---------------- Pre-decoded audio (PCM cache) ----------------
+     *
+     * Custom songs used to ship their compressed music (.ogg/.mp3) inside the bundle and let the
+     * GAME decode it with MediaCodec on the Unity main thread when entering the chart - which was
+     * the multi-second freeze after the loading screen. Now the MODULE decodes once at
+     * "保存并应用" time and stores raw 16-bit PCM, so the game side only reads bytes and uploads.
+     *
+     * File layout (little-endian):
+     *   0x00  "PNXP"         4 bytes magic
+     *   0x04  sampleRate      int32
+     *   0x08  channels        int32
+     *   0x0C  totalShorts     int32   (interleaved sample count)
+     *   0x10  int16 PCM, interleaved
+     */
+    private const val PCM_MAGIC = "PNXP"
+    private const val PCM_HEADER_BYTES = 16
+
+    /** Safety cap for one song's decoded PCM (~25 min stereo 48 kHz). */
+    private const val MAX_AUDIO_SECONDS = 1500.0
+
+    /**
+     * Returns the pre-decoded PCM for a custom song as a PNXP byte stream, decoding (and caching on
+     * disk) only when the source audio inside the .pez changed since the last time. Null if the
+     * device cannot decode this audio, in which case the compressed file is shipped as before.
+     */
+    private fun predecodedAudioPnxp(ctx: Context, chartId: String, pkgMeta: PrimaryPkgMeta,
+                                    liveKeys: MutableSet<String>): ByteArray? {
+        return try {
+            val cacheDir = chartCacheDir(ctx)
+            val musicFile = File(cacheDir, "musicsrc_$chartId.${pkgMeta.musicExt}")
+            ZipFile(pkgMeta.pkgZip).use { zf ->
+                zf.getInputStream(zf.getEntry(pkgMeta.musicZipEntry)).use { ins ->
+                    FileOutputStream(musicFile).use { fos -> ins.copyTo(fos, 65536) }
+                }
+            }
+            val cacheKey = chartCacheKey("audio:$chartId", musicFile.absolutePath, musicFile.length(), musicFile.lastModified())
+            val cachedPcm = File(cacheDir, cacheKey)
+            val result: ByteArray? = if (cachedPcm.isFile && cachedPcm.length() > PCM_HEADER_BYTES) {
+                cachedPcm.readBytes()
+            } else {
+                val decoded = decodeAudioFileToPnxp(musicFile, MAX_AUDIO_SECONDS)
+                if (decoded != null) {
+                    val tmp = File(cacheDir, "$cacheKey.tmp")
+                    runCatching { FileOutputStream(tmp).use { it.write(decoded) } }
+                    runCatching { if (!tmp.renameTo(cachedPcm)) tmp.delete() }
+                }
+                decoded
+            }
+            if (result != null) liveKeys += cacheKey
+            runCatching { musicFile.delete() }
+            result
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Decodes any compressed audio Android understands into a PNXP byte stream. Returns null on failure. */
+    fun decodeAudioToPnxp(input: InputStream, maxSeconds: Double): ByteArray? {
+        val tmp = File.createTempFile("pnxp_src", ".audio")
+        try {
+            tmp.outputStream().use { input.copyTo(it, 65536) }
+            return decodeAudioFileToPnxp(tmp, maxSeconds)
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    private fun decodeAudioFileToPnxp(file: File, maxSeconds: Double): ByteArray? {
+        val extractor = android.media.MediaExtractor()
+        var codec: android.media.MediaCodec? = null
+        try {
+            extractor.setDataSource(file.absolutePath)
+            var trackIdx = -1
+            var format: android.media.MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) { trackIdx = i; format = f; break }
+            }
+            if (trackIdx < 0 || format == null) return null
+            extractor.selectTrack(trackIdx)
+            var sampleRate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: return null
+            codec = android.media.MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val capShorts = (maxSeconds * sampleRate * channels).toLong().coerceAtMost(400_000_000L)
+            val chunks = ArrayList<ShortArray>(256)
+            var total = 0L
+            val info = android.media.MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            while (!outputDone && total < capShorts) {
+                var progressed = false
+                while (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(0L)
+                    if (inIdx < 0) break
+                    progressed = true
+                    val inBuf = codec.getInputBuffer(inIdx) ?: break
+                    val n = extractor.readSampleData(inBuf, 0)
+                    if (n < 0) {
+                        codec.queueInputBuffer(inIdx, 0, 0, 0L, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        codec.queueInputBuffer(inIdx, 0, n, extractor.sampleTime, 0)
+                        extractor.advance()
+                    }
+                }
+                var outIdx = codec.dequeueOutputBuffer(info, if (progressed) 0L else 2000L)
+                while (true) {
+                    if (outIdx == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val of = codec.outputFormat
+                        if (of.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)) sampleRate = of.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+                        if (of.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT)) channels = of.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+                        outIdx = codec.dequeueOutputBuffer(info, 0L)
+                        continue
+                    }
+                    if (outIdx >= 0) {
+                        if (info.size > 0) {
+                            val ob = codec.getOutputBuffer(outIdx) ?: break
+                            ob.position(info.offset)
+                            ob.limit(info.offset + info.size)
+                            val cnt = info.size / 2
+                            if (cnt > 0) {
+                                val arr = ShortArray(cnt)
+                                ob.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(arr)
+                                chunks.add(arr)
+                                total += cnt
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) { outputDone = true; break }
+                        if (total >= capShorts) break
+                        outIdx = codec.dequeueOutputBuffer(info, 0L)
+                        continue
+                    }
+                    break
+                }
+            }
+            if (total <= 0L || total > Int.MAX_VALUE) return null
+            val out = ByteArray(PCM_HEADER_BYTES + (total * 2).toInt())
+            val bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+            bb.put(PCM_MAGIC.toByteArray(StandardCharsets.US_ASCII))
+            bb.putInt(sampleRate)
+            bb.putInt(channels)
+            bb.putInt(total.toInt())
+            for (c in chunks) {
+                if (bb.remaining() < c.size * 2) break
+                bb.asShortBuffer().put(c)
+                bb.position(bb.position() + c.size * 2)
+            }
+            return out
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+        }
+    }
 
     fun appliedBundleFile(ctx: Context): File {
         val dir = File(ctx.filesDir, "phigros_chapters").apply { mkdirs() }
@@ -113,7 +342,6 @@ object PhiraChartBundleBuilder {
             true
         }
     }
-
     private fun writeAppliedBundleZip(ctx: Context): Triple<Int, Int, Int> {
         val merged = ChapterLibraryStore.loadMerged(ctx, forceRefreshGame = false)
         val edits = ChapterLibraryStore.exportEditsSnapshot(ctx)
@@ -125,6 +353,7 @@ object PhiraChartBundleBuilder {
         val chaptersJson = JSONArray()
         val songsJson = JSONArray()
         val addedZipEntries = HashSet<String>()
+        val liveChartCacheKeys = HashSet<String>()
 
         var customChapterCount = 0
         var customChartCount = 0
@@ -182,15 +411,32 @@ object PhiraChartBundleBuilder {
                             val pkgMeta = inspectPrimaryPackageMeta(ctx, chart.id)
                             var musicEntry = ""
                             if (pkgMeta.musicExt.isNotEmpty() && pkgMeta.pkgZip != null && pkgMeta.musicZipEntry != null) {
-                                musicEntry = "music_${chart.id}.${pkgMeta.musicExt}"
-                                if (addedZipEntries.add(musicEntry)) {
-                                    zos.putNextEntry(ZipEntry(musicEntry))
-                                    ZipFile(pkgMeta.pkgZip).use { zf ->
-                                        zf.getInputStream(zf.getEntry(pkgMeta.musicZipEntry)).use { ins ->
-                                            ins.copyTo(zos, 65536)
+                                val compressedEntry = "music_${chart.id}.${pkgMeta.musicExt}"
+                                val pcmEntry = "music_${chart.id}.pnxp"
+                                if (!addedZipEntries.contains(compressedEntry) && !addedZipEntries.contains(pcmEntry)) {
+                                    /*
+                                     * Pre-decode to raw PCM at apply time (cached on disk by source fingerprint), so the
+                                     * game only reads bytes and uploads them instead of running MediaCodec on the Unity
+                                     * main thread when the chart starts. Falls back to shipping the compressed file
+                                     * if this device's codecs cannot decode it.
+                                     */
+                                    val pnxp: ByteArray? = predecodedAudioPnxp(ctx, chart.id, pkgMeta, liveChartCacheKeys)
+                                    val entryName = if (pnxp != null) pcmEntry else compressedEntry
+                                    addedZipEntries.add(entryName)
+                                    musicEntry = entryName
+                                    zos.putNextEntry(ZipEntry(entryName))
+                                    if (pnxp != null) {
+                                        zos.write(pnxp)
+                                    } else {
+                                        ZipFile(pkgMeta.pkgZip).use { zf ->
+                                            zf.getInputStream(zf.getEntry(pkgMeta.musicZipEntry)).use { ins ->
+                                                ins.copyTo(zos, 65536)
+                                            }
                                         }
                                     }
                                     zos.closeEntry()
+                                } else {
+                                    musicEntry = if (addedZipEntries.contains(pcmEntry)) pcmEntry else compressedEntry
                                 }
                             }
 
@@ -220,7 +466,12 @@ object PhiraChartBundleBuilder {
                                 if (addedZipEntries.add(chartEntry)) {
                                     zos.putNextEntry(ZipEntry(chartEntry))
                                     try {
-                                        streamConvertDifficultyChart(slot, pkgMeta, zos)
+                                        val src = resolveChartSource(slot, pkgMeta)
+                                        if (src != null) {
+                                            liveChartCacheKeys += writeConvertedChart(ctx, slot, pkgMeta, zos, src)
+                                        } else {
+                                            streamConvertDifficultyChart(slot, pkgMeta, zos)
+                                        }
                                     } catch (t: Throwable) {
                                         throw IllegalStateException("谱面「${chart.title} (${slot.label})」转换失败：${t.message}", t)
                                     }
@@ -267,6 +518,7 @@ object PhiraChartBundleBuilder {
                 tmpZip.delete()
             }
             runCatching { bundleVerFile(ctx).writeText(BUNDLE_FORMAT_VERSION.toString(), StandardCharsets.UTF_8) }
+            pruneChartCache(ctx, liveChartCacheKeys)
             return Triple(customChapterCount, customChartCount, editedBuiltInCount)
         } catch (t: Throwable) {
             runCatching { tmpZip.delete() }

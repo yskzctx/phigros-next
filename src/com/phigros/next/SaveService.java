@@ -112,7 +112,8 @@ public final class SaveService {
 
     public static File playerPrefsFile(Context context) {
         ensurePhigrosPackage(context);
-        return new File(new File(context.getApplicationInfo().dataDir, "shared_prefs"), PREFS_FILE);
+        return new File(new File(context.getApplicationInfo().dataDir, "shared_prefs"),
+                context.getPackageName() + ".v2.playerprefs.xml");
     }
 
     public static File snapshotDir(Context context) {

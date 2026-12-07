@@ -207,50 +207,96 @@ public final class InGameSkinHost {
     }
 
     private static boolean pullSkinArchiveFromModule(Context gameCtx, String skinId, File destDir) {
-        final CountDownLatch latch = new CountDownLatch(1);
-        final AtomicReference<Bundle> replyRef = new AtomicReference<>(null);
-        ResultReceiver rr = new ResultReceiver(ensureCbHandler()) {
-            @Override
-            protected void onReceiveResult(int resultCode, Bundle resultData) {
-                replyRef.set(resultData);
-                latch.countDown();
-            }
-        };
+        String skinName = skinId;
+        int fxCols = 5;
+        int fxRows = 6;
+        int holdTail = 50;
+        int holdHead = 50;
+        int holdTailMh = 50;
+        int holdHeadMh = 50;
+        float hitFxScale = 1.0f;
+        int perfColor = 0xFFFFE484;
+        ParcelFileDescriptor pfd = null;
 
-        Intent req = new Intent(MenuNotificationReceiver.ACTION_PULL_SKIN);
-        req.setComponent(new ComponentName(Store.MODULE_PKG, MenuNotificationReceiver.class.getName()));
-        req.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-        req.putExtra("skin_id", skinId);
-        req.putExtra("cb", rr);
-        gameCtx.sendBroadcast(req);
-
-        try {
-            if (!latch.await(4500L, TimeUnit.MILLISECONDS)) {
-                Log.w(TAG, "timeout waiting for skin pack FD from module");
+        if (Store.EMBEDDED_OFFLINE_MODE) {
+            try {
+                File indexFile = new File(new File(gameCtx.getFilesDir(), "phira_respacks"), "index.json");
+                if (!indexFile.isFile()) return false;
+                org.json.JSONArray arr = new org.json.JSONArray(
+                        new String(Files.readAllBytes(indexFile.toPath()), StandardCharsets.UTF_8));
+                JSONObject found = null;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    if (skinId.equals(o.optString("id"))) {
+                        found = o;
+                        break;
+                    }
+                }
+                if (found == null) return false;
+                File packZip = new File(found.optString("dir", ""), "pack.zip");
+                if (!packZip.isFile()) return false;
+                skinName = found.optString("name", skinId);
+                fxCols = found.optInt("fxCols", 5);
+                fxRows = found.optInt("fxRows", 6);
+                holdTail = found.optInt("holdTail", 50);
+                holdHead = found.optInt("holdHead", 50);
+                holdTailMh = found.optInt("holdTailMh", holdTail);
+                holdHeadMh = found.optInt("holdHeadMh", holdHead);
+                hitFxScale = (float) found.optDouble("hitFxScale", 1.0);
+                perfColor = found.optInt("perfColor", 0xFFFFE484);
+                pfd = ParcelFileDescriptor.open(packZip, ParcelFileDescriptor.MODE_READ_ONLY);
+            } catch (Throwable t) {
+                Log.w(TAG, "local embedded skin lookup failed: " + skinId, t);
                 return false;
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+        } else {
+            final CountDownLatch latch = new CountDownLatch(1);
+            final AtomicReference<Bundle> replyRef = new AtomicReference<>(null);
+            ResultReceiver rr = new ResultReceiver(ensureCbHandler()) {
+                @Override
+                protected void onReceiveResult(int resultCode, Bundle resultData) {
+                    replyRef.set(resultData);
+                    latch.countDown();
+                }
+            };
 
-        Bundle data = replyRef.get();
-        if (data == null || !data.getBoolean("ok", false)) return false;
-        ParcelFileDescriptor pfd = data.getParcelable("pfd");
-        if (pfd == null) return false;
+            Intent req = new Intent(MenuNotificationReceiver.ACTION_PULL_SKIN);
+            req.setComponent(new ComponentName(Store.MODULE_PKG, MenuNotificationReceiver.class.getName()));
+            req.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            req.putExtra("skin_id", skinId);
+            req.putExtra("cb", rr);
+            gameCtx.sendBroadcast(req);
+
+            try {
+                if (!latch.await(4500L, TimeUnit.MILLISECONDS)) {
+                    Log.w(TAG, "timeout waiting for skin pack FD from module");
+                    return false;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+
+            Bundle data = replyRef.get();
+            if (data == null || !data.getBoolean("ok", false)) return false;
+            pfd = data.getParcelable("pfd");
+            if (pfd == null) return false;
+
+            skinName = data.getString("name", skinId);
+            fxCols = data.getInt("fx_cols", 5);
+            fxRows = data.getInt("fx_rows", 6);
+            holdTail = data.getInt("hold_tail", 50);
+            holdHead = data.getInt("hold_head", 50);
+            holdTailMh = data.getInt("hold_tail_mh", holdTail);
+            holdHeadMh = data.getInt("hold_head_mh", holdHead);
+            hitFxScale = data.getFloat("hit_fx_scale", 1.0f);
+            perfColor = data.getInt("perf_color", 0xFFFFE484);
+        }
 
         try {
             if (destDir.exists()) deleteRecursive(destDir);
             destDir.mkdirs();
 
-            int fxCols = data.getInt("fx_cols", 5);
-            int fxRows = data.getInt("fx_rows", 6);
-            int holdTail = data.getInt("hold_tail", 50);
-            int holdHead = data.getInt("hold_head", 50);
-            int holdTailMh = data.getInt("hold_tail_mh", holdTail);
-            int holdHeadMh = data.getInt("hold_head_mh", holdHead);
-            float hitFxScale = data.getFloat("hit_fx_scale", 1.0f);
-            int perfColor = data.getInt("perf_color", 0xFFFFE484);
             int goodColor = 0xFFB4E1FF;
             String infoYmlText = null;
 
@@ -314,7 +360,7 @@ public final class InGameSkinHost {
             JSONObject meta = new JSONObject();
             meta.put("meta_ver", META_VERSION);
             meta.put("skin_id", skinId);
-            meta.put("name", data.getString("name", skinId));
+            meta.put("name", skinName);
             meta.put("fx_cols", fxCols);
             meta.put("fx_rows", fxRows);
             meta.put("hold_tail", holdTail);

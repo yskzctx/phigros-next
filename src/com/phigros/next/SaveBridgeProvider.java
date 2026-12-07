@@ -318,6 +318,22 @@ public final class SaveBridgeProvider extends ContentProvider {
         return out;
     }
 
+    public static void recordLocalStatus(Context ctx, SaveService.Summary summary, long reqId, String msg) {
+        if (ctx == null) return;
+        SharedPreferences.Editor ed = ctx.getSharedPreferences(STATUS_PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("synced", summary != null)
+                .putLong("last_req_id", reqId)
+                .putString("last_msg", msg == null ? "" : msg)
+                .putLong("updated_at", System.currentTimeMillis());
+        if (summary != null) {
+            ed.putFloat("rks", summary.rks)
+                    .putInt("charts", summary.chartRecords)
+                    .putInt("ap", summary.apRecords)
+                    .putInt("avatars", summary.avatars);
+        }
+        ed.commit();
+    }
+
     /* ---- Client helpers invoked inside hooked Phigros process ---- */
 
     static void pushSnapshotFromGame(Context gameCtx, File snapshotFile) {
@@ -356,6 +372,10 @@ public final class SaveBridgeProvider extends ContentProvider {
     }
 
     static void showMenuNotificationFromGame(Context gameCtx) {
+        if (Store.EMBEDDED_OFFLINE_MODE) {
+            postInGameMenuNotification(gameCtx);
+            return;
+        }
         try {
             Intent i = new Intent(MenuNotificationReceiver.ACTION_SHOW);
             i.setComponent(new ComponentName(Store.MODULE_PKG, MenuNotificationReceiver.class.getName()));
@@ -365,6 +385,10 @@ public final class SaveBridgeProvider extends ContentProvider {
     }
 
     static void hideMenuNotificationFromGame(Context gameCtx) {
+        if (Store.EMBEDDED_OFFLINE_MODE) {
+            cancelInGameMenuNotification(gameCtx);
+            return;
+        }
         try {
             Intent i = new Intent(MenuNotificationReceiver.ACTION_HIDE);
             i.setComponent(new ComponentName(Store.MODULE_PKG, MenuNotificationReceiver.class.getName()));
@@ -394,10 +418,17 @@ public final class SaveBridgeProvider extends ContentProvider {
             }
 
             Intent launch = new Intent();
-            launch.setComponent(new ComponentName(
-                    "com.PigeonGames.Phigros",
-                    "com.unity3d.player.UnityPlayerActivity"
-            ));
+            if (Store.EMBEDDED_OFFLINE_MODE) {
+                launch.setComponent(new ComponentName(
+                        ctx.getPackageName(),
+                        OfflineUnityActivity.class.getName()
+                ));
+            } else {
+                launch.setComponent(new ComponentName(
+                        "com.PigeonGames.Phigros",
+                        "com.unity3d.player.UnityPlayerActivity"
+                ));
+            }
             launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP
                     | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -413,7 +444,7 @@ public final class SaveBridgeProvider extends ContentProvider {
                     ? new Notification.Builder(ctx, MENU_NOTIF_CHANNEL_ID)
                     : new Notification.Builder(ctx);
             b.setSmallIcon(ctx.getApplicationInfo().icon)
-                    .setContentTitle("Phigros Next · 局内菜单")
+                    .setContentTitle(Store.EMBEDDED_OFFLINE_MODE ? "Phigros 离线版 · 局内菜单" : "Phigros Next · 局内菜单")
                     .setContentText("点击展开或收起游戏内悬浮窗口")
                     .setCategory(Notification.CATEGORY_SERVICE)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)

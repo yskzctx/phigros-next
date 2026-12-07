@@ -34,6 +34,13 @@ public final class ModuleAssets {
 
     /** Open an asset by relative path under assets/ (e.g. "offsets-161.tsv"). */
     public static InputStream open(Context context, String name) throws IOException {
+        if (Store.EMBEDDED_OFFLINE_MODE && context != null) {
+            try {
+                return context.getAssets().open(name);
+            } catch (Exception ignored) {
+                // Fall through to modulePath lookup.
+            }
+        }
         String path = modulePath;
         if (path != null && new File(path).isFile()) {
             return openFromApk(path, name);

@@ -25,6 +25,7 @@ public final class Host {
     private static final String TAG = "PhigrosNext";
     private static volatile String refusal;
     private static volatile boolean started;
+    private static volatile boolean backendStarted;
     private static volatile Context appContext;
 
     private Host() {}
@@ -32,17 +33,38 @@ public final class Host {
     public static String refusalReason() { return refusal; }
     public static Context appContext() { return appContext; }
 
-    static void attach(Context context, Application application) {
+    static boolean isGameActivity(Activity activity) {
+        if (activity == null) return false;
+        String name = activity.getClass().getName();
+        return "com.unity3d.player.UnityPlayerActivity".equals(name)
+                || "com.phigros.next.OfflineUnityActivity".equals(name);
+    }
+
+    private static synchronized void startBackendOnce(final Context app) {
+        if (backendStarted) return;
+        backendStarted = true;
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                initBackend(app);
+            }
+        }, "phigros-next");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    static void attach(Context context, final Application application) {
         if (started) return;
         started = true;
         appContext = application;
 
-        // Only runs when the user explicitly queued a new saveRequestId in the Module App.
-        processPendingSaveIfQueued(application);
+        // Cross-process mode: apply queued one-shot save requests before Unity reads PlayerPrefs.
+        if (!Store.EMBEDDED_OFFLINE_MODE) {
+            processPendingSaveIfQueued(application);
+        }
 
         application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             public void onActivityResumed(Activity activity) {
-                if (!"com.unity3d.player.UnityPlayerActivity".equals(activity.getClass().getName())) return;
+                if (!isGameActivity(activity)) return;
                 if (refusal == null && Native.loaded) {
                     Store.load(activity).push();
                     InGameSkinHost.syncAndApplyAsync(activity);
@@ -50,7 +72,11 @@ public final class Host {
                 }
                 InGameMenuHost.onActivityResumed(activity);
             }
-            public void onActivityCreated(Activity activity, Bundle state) {}
+            public void onActivityCreated(Activity activity, Bundle state) {
+                if (Store.EMBEDDED_OFFLINE_MODE && isGameActivity(activity)) {
+                    startBackendOnce(application);
+                }
+            }
             public void onActivityStarted(Activity activity) {}
             public void onActivityPaused(Activity activity) {
                 InGameMenuHost.onActivityPaused(activity);
@@ -64,14 +90,9 @@ public final class Host {
             }
         });
 
-        final Context app = application;
-        Thread worker = new Thread(new Runnable() {
-            public void run() {
-                initBackend(app);
-            }
-        }, "phigros-next");
-        worker.setDaemon(true);
-        worker.start();
+        if (!Store.EMBEDDED_OFFLINE_MODE) {
+            startBackendOnce(application);
+        }
     }
 
     private static void processPendingSaveIfQueued(Context app) {

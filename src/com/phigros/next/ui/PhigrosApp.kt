@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavEntry
@@ -107,6 +108,7 @@ import top.yukonga.miuix.kmp.icon.extended.Tasks
 import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.icon.extended.Unlock
 import top.yukonga.miuix.kmp.icon.extended.VolumeUp
+import top.yukonga.miuix.kmp.extra.DialogDefaults
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperRadioButton
@@ -140,6 +142,7 @@ private val PHIGROS_TABS = listOf(
 fun PhigrosApp() {
     val context = LocalContext.current
     val config = LocalConfiguration.current
+    val appScope = rememberCoroutineScope()
     val backStack = remember { mutableStateListOf<PhigrosRoute>(PhigrosRoute.Main) }
 
     val uiPrefs = remember { context.getSharedPreferences("phigros_next_ui", Context.MODE_PRIVATE) }
@@ -161,6 +164,7 @@ fun PhigrosApp() {
     var saveOp by remember { mutableIntStateOf(initial.saveOp) }
     var saveRequestId by remember { mutableStateOf(initial.saveRequestId) }
     var saveTag by remember { mutableStateOf(initial.saveTag ?: "manual") }
+    var saveRefreshTick by remember { mutableIntStateOf(0) }
     var targetRksInput by remember { mutableStateOf(String.format(Locale.US, "%.2f", initial.saveTargetRks)) }
 
     fun persist(mutate: (Store) -> Unit = {}) {
@@ -236,9 +240,9 @@ fun PhigrosApp() {
                             onOpenChapterManager = { pushRoute(PhigrosRoute.ChapterManager) }
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
-                            appName = "Phigros Next",
-                            versionText = "v1.0.0 · 4.1.0 (161)",
-                            tagline = "独立模块控制端 · MIUIX 液态玻璃架构",
+                            appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
+                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.1 · 4.1.0 (161)" else "v1.0.1 · 4.1.0 (161)",
+                            tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
                             orbWarm = Color(0xFFF6B7D4),
@@ -251,8 +255,8 @@ fun PhigrosApp() {
                                     onClick = { openExternalUrlOrCopy(context, "https://github.com/yskzctx/phigros-next", "项目仓库地址") }
                                 ),
                                 AboutItemSpec(
-                                    title = "v1.0.0 版本更新说明",
-                                    summary = "查看首个正式版本的全部功能与架构亮点",
+                                    title = "版本更新说明",
+                                    summary = "查看当前版本与历史版本的全部功能与改动",
                                     onClick = { showChangelogDialog = true }
                                 ),
                                 AboutItemSpec(
@@ -287,15 +291,36 @@ fun PhigrosApp() {
                             saveOp = saveOp,
                             saveRequestId = saveRequestId,
                             saveTag = saveTag,
+                            externalRefreshTick = saveRefreshTick,
                             targetRksInput = targetRksInput,
                             onTargetRksInput = { targetRksInput = it },
                             onQueueSave = { op, rks, tag ->
-                                val reqId = System.currentTimeMillis()
-                                persist { s ->
-                                    s.saveOp = op
-                                    s.saveRequestId = if (op == Store.SAVE_OP_NONE) 0L else reqId
-                                    if (rks != null) s.saveTargetRks = rks
-                                    if (tag != null) s.saveTag = tag
+                                if (Store.EMBEDDED_OFFLINE_MODE) {
+                                    if (op != Store.SAVE_OP_NONE) {
+                                        appScope.launch {
+                                            val (ok, msg) = withContext(Dispatchers.IO) {
+                                                PhigrosBackendBridge.executeSaveOpInProcess(context, op, rks, tag, customCfg)
+                                            }
+                                            saveRefreshTick++
+                                            if (msg.isNotBlank()) {
+                                                Toast.makeText(context, msg, if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                    persist { s ->
+                                        s.saveOp = Store.SAVE_OP_NONE
+                                        s.saveRequestId = 0L
+                                        if (rks != null) s.saveTargetRks = rks
+                                        if (tag != null) s.saveTag = tag
+                                    }
+                                } else {
+                                    val reqId = System.currentTimeMillis()
+                                    persist { s ->
+                                        s.saveOp = op
+                                        s.saveRequestId = if (op == Store.SAVE_OP_NONE) 0L else reqId
+                                        if (rks != null) s.saveTargetRks = rks
+                                        if (tag != null) s.saveTag = tag
+                                    }
                                 }
                             }
                         )
@@ -319,18 +344,27 @@ fun PhigrosApp() {
         }
     )
 
+        val dialogMaxH = (config.screenHeightDp.dp - 220.dp).coerceIn(130.dp, 420.dp)
+        val dialogInsideMargin = if (config.screenHeightDp < 560) DpSize(20.dp, 16.dp) else DialogDefaults.insideMargin
+
         // First-launch / Review Disclaimer Modal
         WindowDialog(
             show = !disclaimerAccepted || showDisclaimerReview,
             title = "免责声明与使用须知",
-            summary = if (!disclaimerAccepted) "首次使用请完整阅读并确认以下条款后方可进入控制端。" else "Phigros Next 模块合规边界与风险提示",
+            summary = if (!disclaimerAccepted) "首次使用请阅读并同意以下条款" else "Phigros Next 合规边界与风险提示",
+            insideMargin = dialogInsideMargin,
             onDismissRequest = { if (disclaimerAccepted) showDisclaimerReview = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = dialogMaxH),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -383,21 +417,64 @@ fun PhigrosApp() {
             }
         }
 
-        // v1.0.0 Release Notes Dialog
+        // Release Notes Dialog
         WindowDialog(
             show = showChangelogDialog,
-            title = "Phigros Next v1.0.0 · 首个正式版更新说明",
-            summary = "适配 Phigros 4.1.0 arm64 (Build 161) · 全新独立模块架构",
+            title = "Phigros Next 版本更新说明",
+            summary = "当前版本：模块版 v1.0.1 · 离线版 v2.0.1",
+            insideMargin = dialogInsideMargin,
             onDismissRequest = { showChangelogDialog = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = dialogMaxH),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp)
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v1.0.1 / 离线版 v2.0.1",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 自制谱进入不再卡顿：音频在「保存并应用到游戏」时预先解码并缓存，进游戏直接读取，不再在游戏主线程上解码。代价是占用空间增大约 6 倍（每首约 20–50 MB）。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 自定义章节与自制谱加载更稳定：修复启动时因同步晚于游戏初始化而导致自制章节偶尔不显示的问题。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 同步更可靠：应用包解压改为先写临时目录、校验完整后再替换，同步失败不再破坏已有数据，并会自动重试。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 「保存并应用到游戏」更快：谱面转换结果按源文件缓存，源文件未变时不再重复转换；完成后弹窗明确提示保存完成或失败。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 修复横屏或模拟器上免责声明等弹窗的按钮被裁切、无法点击的问题；封面内存占用降至原来的四分之一。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "v1.0.0 / 离线版 v2.0.0",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
                     Text(
                         "• 双端协同菜单：内置 Native + Xposed / Zygisk 呼出浮窗（通知栏触发、侧边条、双击状态栏等），支持透明度与横竖屏布局记忆。",
                         fontSize = 13.sp,
@@ -501,8 +578,9 @@ private fun PhigrosMainShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val targetState = remember { SystemDiagnostics.inspectTarget(context, PHIGROS_PKG, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo("v1.0.0 (Phigros 4.1.0 · 161)") }
+    val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
+    val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.1 (Phigros 4.1.0 · 161)" else "v1.0.1 (Phigros 4.1.0 · 161)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }
@@ -646,7 +724,7 @@ private fun PhigrosMainShell(
                             color = Color.Transparent,
                             actions = {
                                 IconButton(
-                                    onClick = { SystemDiagnostics.launchTarget(context, PHIGROS_PKG, "Phigros") }
+                                    onClick = { PhigrosBackendBridge.launchGame(context) }
                                 ) {
                                     Icon(
                                         imageVector = MiuixIcons.Play,
@@ -681,7 +759,7 @@ private fun PhigrosMainShell(
                                 )
                             }
                             IconButton(
-                                onClick = { SystemDiagnostics.launchTarget(context, PHIGROS_PKG, "Phigros") }
+                                onClick = { PhigrosBackendBridge.launchGame(context) }
                             ) {
                                 Icon(
                                     imageVector = MiuixIcons.Play,
@@ -814,20 +892,24 @@ private fun PhigrosOverviewTab(
 
     val heroTitle = when {
         safeMode -> "安全模式"
+        Store.EMBEDDED_OFFLINE_MODE -> "直装离线版 · 已就绪"
         worldReadable -> "工作中"
         else -> "未激活"
     }
     val heroSub = when {
         safeMode -> "已暂停原生 Hook，仅保留模块设置"
+        Store.EMBEDDED_OFFLINE_MODE -> "内置 Phigros 4.1.0 (161) · 免 Root 独立离线运行"
         worldReadable -> "版本：4.1.0 (161) · 跨进程同步已就绪"
         else -> "请在 LSPosed / Vector 中勾选本模块与 Phigros"
     }
     val heroBadge = when {
         safeMode -> "SAFE MODE"
+        Store.EMBEDDED_OFFLINE_MODE -> "OFFLINE STANDALONE"
         worldReadable -> "LSPosed / Vector"
         else -> "等待激活"
     }
     val targetSummary = when {
+        Store.EMBEDDED_OFFLINE_MODE -> "已内置 Phigros 4.1.0 (161) · 独立离线数据包"
         !targetState.installed -> "未检测到 com.PigeonGames.Phigros"
         targetState.matched -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 版本匹配"
         else -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 需要 4.1.0 (161)"
@@ -842,7 +924,7 @@ private fun PhigrosOverviewTab(
                 title = heroTitle,
                 subtitle = heroSub,
                 footerBadge = heroBadge,
-                onClick = { SystemDiagnostics.launchTarget(context, PHIGROS_PKG, "Phigros") }
+                onClick = { PhigrosBackendBridge.launchGame(context) }
             )
 
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -875,7 +957,7 @@ private fun PhigrosOverviewTab(
                     }
                 )
                 SuperArrow(
-                    title = "启动 Phigros",
+                    title = if (Store.EMBEDDED_OFFLINE_MODE) "启动 Phigros 离线版" else "启动 Phigros",
                     summary = "打开游戏并在局内呼出具体功能菜单",
                     startAction = {
                         Icon(
@@ -885,10 +967,10 @@ private fun PhigrosOverviewTab(
                             modifier = Modifier.padding(end = 14.dp).size(22.dp)
                         )
                     },
-                    onClick = { SystemDiagnostics.launchTarget(context, PHIGROS_PKG, "Phigros") }
+                    onClick = { PhigrosBackendBridge.launchGame(context) }
                 )
                 SuperSwitch(
-                    title = "启动时直进游戏（一体版预留）",
+                    title = if (Store.EMBEDDED_OFFLINE_MODE) "启动时直进游戏" else "启动时直进游戏（一体版预留）",
                     summary = "关闭则每次先打开本控制台，可在进游戏前先切档或开安全模式",
                     checked = autoLaunchGame,
                     onCheckedChange = onAutoLaunchGameChange
