@@ -241,7 +241,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.1 · 4.1.0 (161)" else "v1.0.1 · 4.1.0 (161)",
+                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.2 · 4.1.0 (161)" else "v1.0.2 · 4.1.0 (161)",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -421,7 +421,7 @@ fun PhigrosApp() {
         WindowDialog(
             show = showChangelogDialog,
             title = "Phigros Next 版本更新说明",
-            summary = "当前版本：模块版 v1.0.1 · 离线版 v2.0.1",
+            summary = "当前版本：模块版 v1.0.2 · 离线版 v2.0.2",
             insideMargin = dialogInsideMargin,
             onDismissRequest = { showChangelogDialog = false }
         ) {
@@ -438,6 +438,32 @@ fun PhigrosApp() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v1.0.2 / 离线版 v2.0.2",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 修复判定规则「保存后消失」：在游戏内浮窗添加的自定义判定规则，之前只写进了游戏进程的私有配置，重新读取时没有同步回来，导致规则看不见（但实际仍然生效），并且再添加一条保存会覆盖掉原有的规则。现在判定规则与其它游戏内设置一样会被正确读取与合并。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 修复自制谱音频偶发闪退：章节数据重置时已释放的音频缓冲没有清空指针，后续再次写入同一首歌会重复释放同一块内存。现在释放后立即置空。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 修复游戏内偶发卡死：游戏主线程与后台同步线程共用一把锁，而主线程在持锁状态下创建 Unity 纹理与精灵（耗时操作），会被后台线程阻塞。现在改为「锁内只读取数据、锁外创建 Unity 对象」，主线程不再等待后台锁。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Text(
+                        "• 降低内存峰值：预解码音频改为由原生层直接读取 .pnxp 文件，不再让整份文件（单曲约 22 MB）在 Java 堆上同时存在两份副本；同时开启 largeHeap，放宽 256 MB 堆上限。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                     Text(
                         "v1.0.1 / 离线版 v2.0.1",
                         fontSize = 15.sp,
@@ -580,7 +606,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.1 (Phigros 4.1.0 · 161)" else "v1.0.1 (Phigros 4.1.0 · 161)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.2 (Phigros 4.1.0 · 161)" else "v1.0.2 (Phigros 4.1.0 · 161)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }

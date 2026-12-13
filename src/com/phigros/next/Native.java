@@ -135,6 +135,19 @@ public final class Native {
         }
     }
 
+    /**
+     * Same as {@link #publishPredecodedAudio} but lets native read the .pnxp file directly.
+     * A 22 MB .pnxp would otherwise exist twice on the Java heap (byte[] + short[]) at once,
+     * which is what pushed the game into the 256 MB heap ceiling.
+     * Returns false when native could not take the file.
+     */
+    public static boolean publishPredecodedAudioFile(String key, String pnxpPath) {
+        if (!loaded || key == null || key.isEmpty() || pnxpPath == null || pnxpPath.isEmpty()) {
+            return false;
+        }
+        return publishPredecodedAudioFileNative(key, pnxpPath);
+    }
+
     public static void commitChapters(int rev) {
         if (loaded) commitChaptersNative(rev);
     }
@@ -198,6 +211,7 @@ public final class Native {
             String title, String subTitle, String coverKey, String[] songIds);
     private static native void uploadChapterCoverNative(String key, byte[] rgba, int w, int h);
     private static native void publishPredecodedAudioNative(String key, int sampleRate, int channels, short[] samples);
+    private static native boolean publishPredecodedAudioFileNative(String key, String pnxpPath);
     private static native void commitChaptersNative(int rev);
     private static native boolean isAudioGenCurrentNative(int gen);
     private static native boolean pcmStageBeginNative(int gen, int sampleRate, int channels, int expectedSamples);

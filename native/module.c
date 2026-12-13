@@ -870,6 +870,95 @@ JNIEXPORT void JNICALL Java_com_phigros_next_Native_publishPredecodedAudioNative
     free(copy);
 }
 
+/*
+ * Same as publishPredecodedAudioNative, but reads the .pnxp file inside native.
+ *
+ * The Java-side variant had to materialise the whole file as byte[] and then as short[],
+ * so a 22 MB .pnxp existed twice on the Java heap at the same time. That is what pushed
+ * the game past the 256 MB heap ceiling. Here only the final PCM buffer is allocated, and
+ * it lives in native memory.
+ */
+JNIEXPORT jboolean JNICALL Java_com_phigros_next_Native_publishPredecodedAudioFileNative(
+        JNIEnv *env, jclass type, jstring jKey, jstring jPath) {
+    (void) type;
+    if (!jKey || !jPath) return JNI_FALSE;
+
+    const char *key = (*env)->GetStringUTFChars(env, jKey, NULL);
+    if (!key) return JNI_FALSE;
+    const char *path = (*env)->GetStringUTFChars(env, jPath, NULL);
+    if (!path) {
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+    unsigned char head[16];
+    if (fread(head, 1, sizeof(head), f) != sizeof(head)
+        || head[0] != 'P' || head[1] != 'N' || head[2] != 'X' || head[3] != 'P') {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+    int32_t rate = (int32_t) ((uint32_t) head[4] | ((uint32_t) head[5] << 8)
+                             | ((uint32_t) head[6] << 16) | ((uint32_t) head[7] << 24));
+    int32_t chn  = (int32_t) ((uint32_t) head[8] | ((uint32_t) head[9] << 8)
+                             | ((uint32_t) head[10] << 16) | ((uint32_t) head[11] << 24));
+    int32_t total = (int32_t) ((uint32_t) head[12] | ((uint32_t) head[13] << 8)
+                              | ((uint32_t) head[14] << 16) | ((uint32_t) head[15] << 24));
+    if (rate <= 0 || chn <= 0 || total <= 0) {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+
+    size_t sampleBytes = (size_t) total * sizeof(int16_t);
+    int16_t *pcm = (int16_t *) malloc(sampleBytes);
+    if (!pcm) {
+        fclose(f);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+    size_t got = fread(pcm, 1, sampleBytes, f);
+    fclose(f);
+    if (got != sampleBytes) {
+        free(pcm);
+        (*env)->ReleaseStringUTFChars(env, jPath, path);
+        (*env)->ReleaseStringUTFChars(env, jKey, key);
+        return JNI_FALSE;
+    }
+
+    pthread_mutex_lock(&ch_lock);
+    int slot = -1;
+    for (int i = 0; i < ch_predecoded_count; i++) {
+        if (strcmp(ch_predecoded[i].key, key) == 0) { slot = i; break; }
+    }
+    if (slot < 0 && ch_predecoded_count < MAX_PREDECODED_AUDIO) slot = ch_predecoded_count++;
+    if (slot >= 0) {
+        free(ch_predecoded[slot].pcm);
+        ch_predecoded[slot].pcm = NULL; /* never leave a stale pointer behind */
+        snprintf(ch_predecoded[slot].key, sizeof(ch_predecoded[slot].key), "%s", key);
+        ch_predecoded[slot].pcm = pcm;
+        ch_predecoded[slot].len = (size_t) total;
+        ch_predecoded[slot].rate = rate;
+        ch_predecoded[slot].ch = chn;
+    } else {
+        free(pcm);
+    }
+    pthread_mutex_unlock(&ch_lock);
+
+    (*env)->ReleaseStringUTFChars(env, jPath, path);
+    (*env)->ReleaseStringUTFChars(env, jKey, key);
+    return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL Java_com_phigros_next_Native_uploadChapterCoverNative(
         JNIEnv *env, jclass type, jstring jKey, jbyteArray rgba, jint w, jint h) {
     (void) type;

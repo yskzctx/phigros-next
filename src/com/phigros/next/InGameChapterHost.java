@@ -494,24 +494,37 @@ public final class InGameChapterHost {
      */
     private static void publishPnxpToNative(String songsId, File pnxp) {
         try {
-            byte[] raw = Files.readAllBytes(pnxp.toPath());
-            if (raw.length <= 16 || raw[0] != 'P' || raw[1] != 'N' || raw[2] != 'X' || raw[3] != 'P') return;
-            ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+            if (!pnxp.isFile()) return;
+            long fileLen = pnxp.length();
+            if (fileLen <= 16L) return;
+            /* Read the 16-byte header only; the PCM body stays out of the Java heap. */
+            byte[] head = new byte[16];
+            try (java.io.InputStream in = new java.io.FileInputStream(pnxp)) {
+                if (in.read(head) != 16) return;
+                if (head[0] != 'P' || head[1] != 'N' || head[2] != 'X' || head[3] != 'P') return;
+            }
+            ByteBuffer bb = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
             int rate = bb.getInt(4);
             int ch = bb.getInt(8);
             int total = bb.getInt(12);
-            if (rate <= 0 || ch <= 0 || total <= 0 || 16 + (long) total * 2 > raw.length) return;
+            if (rate <= 0 || ch <= 0 || total <= 0) return;
             long bytes = (long) total * 2L;
+            if (16L + bytes > fileLen) return;
             if (predecodedAudioBytes + bytes > PREDECODED_AUDIO_BUDGET_BYTES) {
                 Log.i(TAG, "pre-decoded audio budget reached; " + songsId + " will decode on demand");
                 return;
             }
-            short[] samples = new short[total];
-            bb.position(16);
-            bb.asShortBuffer().get(samples);
             String musicKey = "PNX_MUSIC_" + songsId.substring("PNX_SONG_".length());
-            Native.publishPredecodedAudio(musicKey, rate, ch, samples);
-            predecodedAudioBytes += bytes;
+            /*
+             * Let native read the file. The old path materialised the whole .pnxp as byte[]
+             * and then as short[], so a 22 MB file was on the Java heap twice at once and
+             * pushed the game past the 256 MB heap ceiling.
+             */
+            if (Native.publishPredecodedAudioFile(musicKey, pnxp.getAbsolutePath())) {
+                predecodedAudioBytes += bytes;
+            } else {
+                Log.w(TAG, "publish pre-decoded audio failed for " + songsId);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "publish pre-decoded audio failed for " + songsId + ": " + t.getMessage());
         }
