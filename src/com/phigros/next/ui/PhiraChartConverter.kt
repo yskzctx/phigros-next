@@ -61,7 +61,9 @@ object PhiraChartBundleBuilder {
         File(appliedBundleFile(ctx).parentFile, "chart_cache").apply { mkdirs() }
 
     /** Bump when conversion output could change for the same input (algorithm fixes). */
-    private const val CONVERTER_REV = 2
+    /* hold-fx: v3 - write the true tempo into the judge-line "bpm" so the engine's Hold
+     * judgement-effect cadence (30 / bpm seconds) matches official charts again. */
+    private const val CONVERTER_REV = 3
 
     private fun chartCacheKey(slotId: String, srcPath: String, srcSize: Long, srcMtime: Long): String {
         val raw = "$slotId|$srcPath|$srcSize|$srcMtime|v$CONVERTER_REV"
@@ -1819,7 +1821,34 @@ object PhiraChartBundleBuilder {
         }
 
         val timeline = buildBpmTimelineFromPairs(bpmRaw)
-        val refBpm = (timeline.first().bpm * 4.0).coerceIn(120.0, 960.0)
+        /* hold-fx: "bpm" in the official Format-3 JSON is the chart's TRUE tempo, not a
+         * tick-resolution knob. Phigros 4.1.0 derives the Hold judgement-effect (particle
+         * trail) cadence from it inside HoldControl.NoteMove (RVA 0x1d85b54):
+         *
+         *     0x1d860d0  ldr  s0, [x0, #0x10]    ; JudgeLine.bpm (from this JSON field)
+         *     0x1d860d8  mov  w8, #0x42700000    ; 60.0f
+         *     0x1d860e4  fdiv s0, s1, s0         ; 60 / bpm
+         *     0x1d860ec  fmul s0, s0, s1         ; * 0.5  ->  30 / bpm  seconds
+         *     0x1d860f4  fcmp s8, s0             ; s8 = HoldControl+0x88 (FX timer)
+         *     0x1d860f8  b.lt skip               ; spawn only when timer >= 30/bpm
+         *     0x1d8631c  bl   Object.Instantiate ; the effect prefab
+         *     0x1d86234  str  wzr, [x19, #0x88]  ; timer = 0
+         *
+         * The timer accumulates real seconds (0x1d872bc..0x1d872d0: timer += Time.deltaTime),
+         * so the native spacing is exactly one effect every 30 / bpm seconds.
+         *
+         * This used to write clamp(firstBpm * 4, 120, 960). A 4x-too-large bpm made the
+         * interval 4x too short, i.e. a Hold trail 4x denser than any official chart -
+         * the reported "自制谱长条判定特效间隙过短 / 特效特别密". Official charts write the
+         * real tempo (observed 100..210), giving 0.14..0.30 s between effects.
+         *
+         * Note timing is unaffected: the engine converts ticks with the very same field
+         * (seconds = ticks * 1.875 / bpm, LevelControl.SetInformation 0x1d79978..0x1d79988
+         * and 0x1d799cc..0x1d799dc for holdTime), so one tick is exactly 1/32 beat - the
+         * official grid - at any tempo. The clamp only guards pathological BPMList entries
+         * (the reader already forces bpm >= 1); real charts fall through it untouched and
+         * keep the same cadence an official chart of the same tempo would produce. */
+        val refBpm = timeline.first().bpm.coerceIn(30.0, 240.0)
         val sb = StringBuilder(8192)
         val fpPair = DoubleArray(2)
 
