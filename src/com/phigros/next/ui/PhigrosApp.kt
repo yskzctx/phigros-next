@@ -241,7 +241,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.2 · 4.1.0 (161)" else "v1.0.2 · 4.1.0 (161)",
+                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.3 · 4.1.0 (161)" else "v1.0.3 · 4.1.0 (161)",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -421,7 +421,7 @@ fun PhigrosApp() {
         WindowDialog(
             show = showChangelogDialog,
             title = "Phigros Next 版本更新说明",
-            summary = "当前版本：模块版 v1.0.2 · 离线版 v2.0.2",
+            summary = "当前版本：模块版 v1.0.3 (Build 4) · 离线版 v2.0.3",
             insideMargin = dialogInsideMargin,
             onDismissRequest = { showChangelogDialog = false }
         ) {
@@ -438,6 +438,17 @@ fun PhigrosApp() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v1.0.3 / 离线版 v2.0.3",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 对齐版本信息：About、设备诊断和游戏内状态栏分别显示模块版 v1.0.3 (Build 4) 与离线版 v2.0.3，并单独标注目标游戏 Phigros 4.1.0 (Build 161)。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                     Text(
                         "v1.0.2 / 离线版 v2.0.2",
                         fontSize = 15.sp,
@@ -606,7 +617,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.2 (Phigros 4.1.0 · 161)" else "v1.0.2 (Phigros 4.1.0 · 161)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.3 (Build 162; Phigros 4.1.0 · 161)" else "v1.0.3 (Build 4; Phigros 4.1.0 · 161)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }
