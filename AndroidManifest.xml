@@ -9,17 +9,15 @@
         <package android:name="com.PigeonGames.Phigros" />
     </queries>
     <application
+        android:name="com.phigros.next.ModuleApp"
         android:label="Phigros Next"
+        android:description="@string/module_description"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:largeHeap="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-        <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="Phigros 4.1.0 (161) 独立控制与后端模块（MIUIX 液态玻璃双形态 UI）" />
-        <meta-data android:name="xposedminversion" android:value="93" />
-        <meta-data android:name="xposedscope" android:value="com.PigeonGames.Phigros" />
         <activity
             android:name="com.phigros.next.HomeActivity"
             android:exported="true"

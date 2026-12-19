@@ -4,43 +4,74 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.util.Log;
 import android.view.KeyEvent;
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.IXposedHookZygoteInit;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import io.github.libxposed.api.XposedModule;
+import java.lang.reflect.Method;
 
-/** Xposed / Vector entry point for Phigros 4.1.0 (161) backend & in-game menu shell. */
-public final class Entry implements IXposedHookLoadPackage, IXposedHookZygoteInit {
-    public void initZygote(StartupParam startup) {
-        if (startup != null) {
-            ModuleAssets.init(startup.modulePath);
+/** Modern libxposed (API 101) entry point for Phigros 4.1.0 (161) backend & in-game menu shell. */
+public final class Entry extends XposedModule {
+    private static final String TAG = "PhigrosNext";
+    private static final String TARGET_PKG = "com.PigeonGames.Phigros";
+
+    private volatile String processName;
+    private volatile boolean hooksInstalled;
+
+    @Override
+    public void onModuleLoaded(ModuleLoadedParam param) {
+        processName = param.getProcessName();
+        try {
+            ModuleAssets.init(getModuleApplicationInfo().sourceDir);
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "Failed to read module APK path", t);
+        }
+        try {
+            Store.setRemotePreferences(getRemotePreferences(Store.PREFS_NAME));
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "RemotePreferences unavailable", t);
         }
     }
 
-    public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam pkg) {
-        if (!"com.PigeonGames.Phigros".equals(pkg.packageName) || !pkg.packageName.equals(pkg.processName)) {
+    @Override
+    public void onPackageReady(PackageReadyParam param) {
+        if (!param.isFirstPackage() || !TARGET_PKG.equals(param.getPackageName())) {
             return;
         }
-        XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class, new XC_MethodHook() {
-            protected void afterHookedMethod(MethodHookParam param) {
-                Host.attach((Context) param.args[0], (Application) param.thisObject);
-            }
-        });
-        XposedHelpers.findAndHookMethod(Activity.class, "dispatchKeyEvent", KeyEvent.class, new XC_MethodHook() {
-            protected void beforeHookedMethod(MethodHookParam param) {
-                Activity act = (Activity) param.thisObject;
-                KeyEvent ev = (KeyEvent) param.args[0];
+        if (processName != null && !TARGET_PKG.equals(processName)) {
+            return;
+        }
+        if (hooksInstalled) {
+            return;
+        }
+        hooksInstalled = true;
+
+        try {
+            Method attach = Application.class.getDeclaredMethod("attach", Context.class);
+            hook(attach).intercept(chain -> {
+                Object result = chain.proceed();
+                Host.attach((Context) chain.getArg(0), (Application) chain.getThisObject());
+                return result;
+            });
+
+            Method dispatchKeyEvent = Activity.class.getDeclaredMethod("dispatchKeyEvent", KeyEvent.class);
+            hook(dispatchKeyEvent).intercept(chain -> {
+                Activity act = (Activity) chain.getThisObject();
+                KeyEvent ev = (KeyEvent) chain.getArg(0);
                 if (InGameMenuHost.onDispatchKeyEvent(act, ev)) {
-                    param.setResult(Boolean.TRUE);
+                    return Boolean.TRUE;
                 }
-            }
-        });
-        XposedHelpers.findAndHookMethod(Activity.class, "onNewIntent", Intent.class, new XC_MethodHook() {
-            protected void afterHookedMethod(MethodHookParam param) {
-                InGameMenuHost.onNewIntent((Activity) param.thisObject, (Intent) param.args[0]);
-            }
-        });
+                return chain.proceed();
+            });
+
+            Method onNewIntent = Activity.class.getDeclaredMethod("onNewIntent", Intent.class);
+            hook(onNewIntent).intercept(chain -> {
+                Object result = chain.proceed();
+                InGameMenuHost.onNewIntent((Activity) chain.getThisObject(), (Intent) chain.getArg(0));
+                return result;
+            });
+        } catch (Throwable t) {
+            hooksInstalled = false;
+            log(Log.ERROR, TAG, "Failed to install modern libxposed hooks", t);
+        }
     }
 }

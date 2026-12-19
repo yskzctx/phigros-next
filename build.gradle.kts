@@ -60,8 +60,8 @@ android {
         applicationId = "com.phigros.next"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -73,6 +73,7 @@ android {
             java.setSrcDirs(listOf("src"))
             res.setSrcDirs(listOf("res"))
             assets.setSrcDirs(listOf("assets"))
+            resources.setSrcDirs(listOf("resources"))
             jniLibs.srcDir(layout.buildDirectory.dir("generated-jni"))
         }
     }
@@ -123,6 +124,7 @@ android {
             useLegacyPackaging = false
         }
         resources {
+            merges += "META-INF/xposed/*"
             excludes += listOf("META-INF/*.kotlin_module", "META-INF/AL2.0", "META-INF/LGPL2.1")
         }
     }
@@ -139,16 +141,8 @@ tasks.named("preBuild") {
 }
 
 dependencies {
-    val xposedJar = listOfNotNull(
-        localProps.getProperty("xposed.apiJar")?.let { File(it) },
-        System.getenv("XPOSED_API_JAR")?.let { File(it) },
-        file("libs/api-82.jar")
-    ).firstOrNull { it.isFile }
-    if (xposedJar != null) {
-        compileOnly(files(xposedJar))
-    } else {
-        compileOnly("de.robv.android.xposed:api:82")
-    }
+    compileOnly("io.github.libxposed:api:101.0.1")
+    implementation("io.github.libxposed:service:101.0.0")
     if (file("libs/unity-stub.jar").isFile) {
         compileOnly(files("libs/unity-stub.jar"))
     }

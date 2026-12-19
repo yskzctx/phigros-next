@@ -4,6 +4,12 @@
 
 > 使用前请务必阅读 [DISCLAIMER.md](DISCLAIMER.md) 中的免责声明与合规使用边界。
 
+## v1.0.4 更新内容
+
+- **迁移至现代 libxposed API 101**：改用 `io.github.libxposed:api:101.0.1` 与 `service:101.0.0`，补齐 `META-INF/xposed/*` 描述文件并使用 `RemotePreferences` 同步设置，消除 Vector / LSPosed 的旧版 API 弃用提示。
+- **重写渐进式分数保底护航**：在目标分上方 `min(30% × 剩余分, 200000)` 缓冲带内按二次曲线软救；高于缓冲带零干预、软救中 Good 保持 Good、仅在理论上限跌破保底时才 100% 硬救，避免低保底分误触发成 FC 保护。
+- **保底滑块扩展与版本对齐**：游戏内分数保底滑块范围扩展至 `0~1000000`（步长 `5000`），并统一 About、设备诊断与游戏内状态栏显示为 `v1.0.4 (Build 5)`。
+
 ## v1.0.3 更新内容
 
 - **修复自制谱长条判定特效过密**：Phigros 4.1.0 的 Hold 判定特效节奏由判定线 `bpm` 决定（`HoldControl.NoteMove` 里 `60 / bpm × 0.5`，即每 `30 / bpm` 秒生成一次拖尾粒子）。转换器此前写入的是 `bpm × 4`，间隔被缩短到四分之一，自制谱的长条拖尾因此比官谱密约 4 倍。现在写入真实 bpm（限幅 30~240，与官谱实测 100~210 一致），间隔回到官谱水平，并提升转换缓存版本号使旧缓存自动重建。
@@ -58,7 +64,7 @@
 - JDK 17+
 - Android SDK（`compileSdk 36`）与 Android NDK（`r26` / LLVM `aarch64-linux-android26-clang`）
 - Gradle 8.14+
-- 可选：`libs/api-82.jar` 或环境变量 `XPOSED_API_JAR`（未提供时默认从 `api.xposed.info` 拉取 `de.robv.android.xposed:api:82`）
+- 依赖：Maven Central / 镜像上的 `io.github.libxposed:api:101.0.1` 与 `io.github.libxposed:service:101.0.0`
 
 ### 编译命令
 
