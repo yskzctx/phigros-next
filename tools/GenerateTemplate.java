@@ -30,6 +30,12 @@ public class GenerateTemplate {
         "STARGAZERS",
         "OMG",
         "Introduction",
+        // 4.2.0 (163) Rizline chapter songs — display-name (songsKey) rule, same
+        // pattern as the 4.1.0 additions. Their illustrations may be auto-unlocked
+        // with the chapter; setting them is harmless and keeps the template complete.
+        "Written Lines",
+        "Pierrot Fixer",
+        "Never Say Goodbye",
     };
 
     static byte[] derive(String s) {

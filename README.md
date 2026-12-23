@@ -1,8 +1,15 @@
 # Phigros Next
 
-面向 **Phigros 4.1.0 arm64 (Build 161)** 的独立 LSPosed / Vector 后端与 Jetpack Compose + MIUIX 液态玻璃控制端。
+面向 **Phigros 4.1.0 / 4.2.0 arm64** 的独立 LSPosed / Vector 后端与 Jetpack Compose + MIUIX 液态玻璃控制端。
 
 > 使用前请务必阅读 [DISCLAIMER.md](DISCLAIMER.md) 中的免责声明与合规使用边界。
+
+## v1.0.5 更新内容
+
+- **适配 Phigros 4.2.0 (Build 163)**：重新推导玩法钩子与皮肤 / 自制章节引擎的全部偏移（`ScoreControl` / `LevelResultInfo` 等字段布局经核验与 4.1.0 一致），同时保留 4.1.0 (161) 支持，运行时按装机版本自动选择偏移表与数据资产。
+- **曲库适配 4.2.0**：新增 `Rizline` 精选集章节与 `Written Lines` / `Pierrot Fixer` / `Never Say Goodbye` 三首新曲（共 10 张新谱），全量曲库更新至 1082 张谱面（`chart-catalog-420.tsv`）。
+- **收藏品库适配 4.2.0**：全解锁 / 全 AP 模板（`all-ap-420.xml`）补齐新曲绘解锁；经逐字节核验，4.2.0 未新增收藏品 / 头像 / 章节解锁旗标，原有 320 收藏品、109 头像保持不变。
+- **实时曲库提取器适配 4.2.0**：`level0` 歌曲尾部由 24 字节增至 28 字节，提取器按版本自适应，并新增 `Rizline` 章节标题映射。
 
 ## v1.0.4 更新内容
 
@@ -55,8 +62,34 @@
 
 ## 兼容环境
 
-- 目标游戏：`com.PigeonGames.Phigros` `4.1.0` (`versionCode = 161`, `arm64-v8a`)
+- 目标游戏：`com.PigeonGames.Phigros` `arm64-v8a`；已适配 `4.1.0`（`versionCode 161`）与 `4.2.0`（`versionCode 163`），按装机版本自动选择
+- 未适配的游戏版本会被明确拒绝（不装钩、不改内存），About 与日志里会写“该版本尚未适配”
 - 框架要求：LSPosed / Vector（Android 8.0 - 16，需勾选 `Phigros` 为作用域）
+
+## 适配新的游戏版本
+
+游戏每次大版本更新都会重排 `libil2cpp.so` 里的函数地址，所以新版本需要重新推导偏移。整个过程由一条命令完成，不需要人工逆向：
+
+```bash
+python tools/adapt_version.py --apk /path/to/Phigros-<新版本>.apk
+```
+
+它会：
+
+1. 从 APK 里取出 `lib/arm64-v8a/libil2cpp.so` 与 `global-metadata.dat`；
+2. 重新生成 `assets/offsets-<versionCode>.tsv`（方法 RVA + 字段偏移，全部由该版本的
+   `Il2CppCodeRegistration` / `Il2CppMetadataRegistration` 推导）；
+3. 定位 9 个玩法钩子入口（Click/Drag/Flick/Hold 的 `Judge`、`ScoreControl` 的
+   `Perfect/Good/Bad/Miss/GetLevelResultInfo`、`GameInformation.SetSongRecord`），
+   并校验 RVA 确实落在代码段、地址上的 16 字节与目录一致；
+4. 生成 `native/hooks_<versionCode>.h`，并把可直接粘贴的 `version_spec.h` 表项写到
+   `build/adapt/<versionCode>/version_spec_entry.txt`。
+
+拿到表项后只需两步：把它贴进 `native/version_spec.h` 的 `version_specs[]`，再把新构建加进
+`Gate.java` 的 `BUILDS` 列表（附 `libil2cpp.so` 的 SHA-256），重新编译即可。
+
+皮肤 / 自制章节引擎有一套独立的 RVA 表，新版本默认关闭（`ext_engines = 0`），玩法钩子先跑起来，
+引擎偏移确认后再单独打开。
 
 ## 从源码构建
 

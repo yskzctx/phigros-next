@@ -264,7 +264,7 @@ fun PhigrosApp() {
                         )
                         PhigrosRoute.About -> AboutGradientScreen(
                             appName = if (Store.EMBEDDED_OFFLINE_MODE) "Phigros 离线版" else "Phigros Next",
-                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.4 · 4.1.0 (161)" else "v1.0.4 · 4.1.0 (161)",
+                            versionText = if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.4 · 4.1.0 (161)" else "v1.0.5 · 4.1.0/4.2.0",
                             tagline = if (Store.EMBEDDED_OFFLINE_MODE) "独立离线修改版 · MIUIX 液态玻璃架构" else "独立模块控制端 · MIUIX 液态玻璃架构",
                             accentStart = Color(0xFF7B2D78),
                             accentEnd = Color(0xFF4B6AD4),
@@ -444,7 +444,7 @@ fun PhigrosApp() {
         WindowDialog(
             show = showChangelogDialog,
             title = "Phigros Next 版本更新说明",
-            summary = "当前版本：模块版 v1.0.4 (Build 5) · 离线版 v2.0.4 (Build 163)",
+            summary = "当前版本：模块版 v1.0.5 (Build 6) · 离线版 v2.0.4 (Build 163)",
             insideMargin = dialogInsideMargin,
             onDismissRequest = { showChangelogDialog = false }
         ) {
@@ -461,6 +461,17 @@ fun PhigrosApp() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text(
+                        "v1.0.5",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "• 适配 Phigros 4.2.0 (Build 163)：重新推导玩法钩子与皮肤/自制章节引擎的全部偏移（字段布局经核验与 4.1.0 一致），同时保留 4.1.0 (161) 支持，按装机版本自动选择。\n• 曲库适配 4.2.0：新增 Rizline 精选集章节与 Written Lines / Pierrot Fixer / Never Say Goodbye 三首新曲（共 10 张新谱），全量曲库更新至 1082 张谱面。\n• 收藏品库适配 4.2.0：全解锁/全 AP 模板补齐新曲绘解锁；经核验 4.2.0 未新增收藏品/头像/章节解锁旗标，原有 320 收藏品、109 头像保持不变。\n• 实时曲库提取器适配 4.2.0 的 level0 新格式（歌曲尾部 24→28 字节），并新增 Rizline 章节标题映射。",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                     Text(
                         "v1.0.4 / 离线版 v2.0.4",
                         fontSize = 15.sp,
@@ -651,7 +662,7 @@ private fun PhigrosMainShell(
 
     val targetPkg = if (Store.EMBEDDED_OFFLINE_MODE) context.packageName else PHIGROS_PKG
     val targetState = remember { SystemDiagnostics.inspectTarget(context, targetPkg, PHIGROS_CODE) }
-    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.4 (Build 163; Phigros 4.1.0 · 161)" else "v1.0.4 (Build 5; Phigros 4.1.0 · 161)") }
+    val deviceInfo = remember { SystemDiagnostics.collectDeviceInfo(if (Store.EMBEDDED_OFFLINE_MODE) "v2.0.4 (Build 163; Phigros 4.1.0 · 161)" else "v1.0.5 (Build 6; Phigros 4.1.0/4.2.0)") }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { PHIGROS_TABS.size })
     val pagerSpring = remember { spring<Float>(dampingRatio = 0.86f, stiffness = 360f) }
@@ -970,7 +981,7 @@ private fun PhigrosOverviewTab(
     val heroSub = when {
         safeMode -> "已暂停原生 Hook，仅保留模块设置"
         Store.EMBEDDED_OFFLINE_MODE -> "内置 Phigros 4.1.0 (161) · 免 Root 独立离线运行"
-        worldReadable -> "版本：4.1.0 (161) · 跨进程同步已就绪"
+        worldReadable -> "版本：4.1.0/4.2.0 · 跨进程同步已就绪"
         else -> "请在 LSPosed / Vector 中勾选本模块与 Phigros"
     }
     val heroBadge = when {
@@ -983,7 +994,7 @@ private fun PhigrosOverviewTab(
         Store.EMBEDDED_OFFLINE_MODE -> "已内置 Phigros 4.1.0 (161) · 独立离线数据包"
         !targetState.installed -> "未检测到 com.PigeonGames.Phigros"
         targetState.matched -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 版本匹配"
-        else -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 需要 4.1.0 (161)"
+        else -> "已安装 v${targetState.versionName} (${targetState.versionCode}) · 需要 4.1.0/4.2.0"
     }
 
     AdaptiveTwoPaneContent(
@@ -1215,7 +1226,7 @@ private fun PhigrosDebugTab(
     val scope = rememberCoroutineScope()
     var logText by remember { mutableStateOf("点击「刷新日志」读取近期 PhigrosNext 运行记录。") }
     var searchQuery by remember { mutableStateOf("") }
-    var catalogSummary by remember { mutableStateOf("点击查询可按需检索 4.1.0 (161) 全量 25,159 条符号与字段偏移。") }
+    var catalogSummary by remember { mutableStateOf("点击查询可按需检索当前游戏版本的全量符号与字段偏移（4.1.0 / 4.2.0）。") }
     var searchResults by remember { mutableStateOf<List<String>>(emptyList()) }
     val cacheRev by ModuleCacheHub.revision.collectAsState()
     var cacheStats by remember { mutableStateOf(ModuleCacheHub.collectStats(context)) }
@@ -1343,7 +1354,7 @@ private fun PhigrosDebugTab(
                 }
             }
 
-            SmallTitle(text = "4.1.0 (161) 偏移目录检索")
+            SmallTitle(text = "4.1.0/4.2.0 偏移目录检索")
             Card(modifier = Modifier.fillMaxWidth().animateContentSize(spring())) {
                 Column(
                     modifier = Modifier.padding(16.dp),

@@ -13,58 +13,47 @@
  *  6. TextAsset.get_text (0x3c63990) - substitutes converted Phira Format-3 JSON on play start
  */
 
-#define CH_RVA_GAMEINFO_GET_MAIN    0x1cb98c4UL
-#define CH_RVA_GAMEINFO_AWAKE       0x1cb9ac4UL
-#define CH_RVA_SONGBASE_MARKDIRTY   0x1cb8a48UL
-#define CH_RVA_CHSEL_START          0x1d56090UL
-#define CH_RVA_SONGSITEM_GETLSI     0x1cb8ba0UL
-#define CH_RVA_IMG_CHECK_INIT       0x1db9374UL
-#define CH_RVA_IMG_SET_FILE         0x1db9284UL
-#define CH_RVA_IMG_SET_ENABLED      0x1db9320UL
-#define CH_RVA_IMG_LOAD_MOVENEXT    0x1db9714UL
-#define CH_RVA_IMG_SET_CODE         0x1daf02cUL
-#define CH_RVA_IMGLOW_SET_CODE      0x1daef28UL
-#define CH_RVA_IMGLOW_SET_LOWRES    0x1db2280UL
-#define CH_RVA_IMGLOW_SET_TRANS     0x1db235cUL
-#define CH_RVA_AUDIO_SET_CLIP       0x1db7c20UL
-#define CH_RVA_AUDIO_UPDATE         0x1db80e0UL
-#define CH_RVA_AUDIO_SOURCE_PLAY    0x1db7f88UL
-#define CH_RVA_TEXTASSET_GET_TEXT   0x3c63990UL
+#define CH_RVA_GAMEINFO_GET_MAIN (g_ver->eng->CH_RVA_GAMEINFO_GET_MAIN)
+#define CH_RVA_GAMEINFO_AWAKE (g_ver->eng->CH_RVA_GAMEINFO_AWAKE)
+#define CH_RVA_SONGBASE_MARKDIRTY (g_ver->eng->CH_RVA_SONGBASE_MARKDIRTY)
+#define CH_RVA_CHSEL_START (g_ver->eng->CH_RVA_CHSEL_START)
+#define CH_RVA_SONGSITEM_GETLSI (g_ver->eng->CH_RVA_SONGSITEM_GETLSI)
+#define CH_RVA_IMG_CHECK_INIT (g_ver->eng->CH_RVA_IMG_CHECK_INIT)
+#define CH_RVA_IMG_SET_FILE (g_ver->eng->CH_RVA_IMG_SET_FILE)
+#define CH_RVA_IMG_SET_ENABLED (g_ver->eng->CH_RVA_IMG_SET_ENABLED)
+#define CH_RVA_IMG_LOAD_MOVENEXT (g_ver->eng->CH_RVA_IMG_LOAD_MOVENEXT)
+#define CH_RVA_IMG_SET_CODE (g_ver->eng->CH_RVA_IMG_SET_CODE)
+#define CH_RVA_IMGLOW_SET_CODE (g_ver->eng->CH_RVA_IMGLOW_SET_CODE)
+#define CH_RVA_IMGLOW_SET_LOWRES (g_ver->eng->CH_RVA_IMGLOW_SET_LOWRES)
+#define CH_RVA_IMGLOW_SET_TRANS (g_ver->eng->CH_RVA_IMGLOW_SET_TRANS)
+#define CH_RVA_AUDIO_SET_CLIP (g_ver->eng->CH_RVA_AUDIO_SET_CLIP)
+#define CH_RVA_AUDIO_UPDATE (g_ver->eng->CH_RVA_AUDIO_UPDATE)
+#define CH_RVA_AUDIO_SOURCE_PLAY (g_ver->eng->CH_RVA_AUDIO_SOURCE_PLAY)
+#define CH_RVA_TEXTASSET_GET_TEXT (g_ver->eng->CH_RVA_TEXTASSET_GET_TEXT)
 
-#define CH_RVA_COMP_GET_TRANSFORM   0x3c5d878UL
-#define CH_RVA_GO_GET_TRANSFORM     0x3c60748UL
-#define CH_RVA_TR_GET_CHILDCOUNT    0x3c6e0c8UL
-#define CH_RVA_TR_GET_CHILD         0x3c6e71cUL
-#define CH_RVA_TR_SET_SIBLING       0x3c6e1b8UL
-#define CH_RVA_GO_SET_ACTIVE        0x3c60884UL
-#define CH_RVA_UI_IMAGE_SET_SPRITE  0x3d013c8UL
-#define CH_RVA_UI_TEXT_SET_TEXT     0x3e775ccUL
-#define CH_RVA_AUDIOCLIP_CREATE5    0x3c17830UL
-#define CH_RVA_AUDIOCLIP_SETDATA2   0x3c175fcUL
-#define CH_RVA_AUDIOSRC_SET_CLIP    0x3c186fcUL
+#define CH_RVA_COMP_GET_TRANSFORM (g_ver->eng->CH_RVA_COMP_GET_TRANSFORM)
+#define CH_RVA_GO_GET_TRANSFORM (g_ver->eng->CH_RVA_GO_GET_TRANSFORM)
+#define CH_RVA_TR_GET_CHILDCOUNT (g_ver->eng->CH_RVA_TR_GET_CHILDCOUNT)
+#define CH_RVA_TR_GET_CHILD (g_ver->eng->CH_RVA_TR_GET_CHILD)
+#define CH_RVA_TR_SET_SIBLING (g_ver->eng->CH_RVA_TR_SET_SIBLING)
+#define CH_RVA_GO_SET_ACTIVE (g_ver->eng->CH_RVA_GO_SET_ACTIVE)
+#define CH_RVA_UI_IMAGE_SET_SPRITE (g_ver->eng->CH_RVA_UI_IMAGE_SET_SPRITE)
+#define CH_RVA_UI_TEXT_SET_TEXT (g_ver->eng->CH_RVA_UI_TEXT_SET_TEXT)
+#define CH_RVA_AUDIOCLIP_CREATE5 (g_ver->eng->CH_RVA_AUDIOCLIP_CREATE5)
+#define CH_RVA_AUDIOCLIP_SETDATA2 (g_ver->eng->CH_RVA_AUDIOCLIP_SETDATA2)
+#define CH_RVA_AUDIOSRC_SET_CLIP (g_ver->eng->CH_RVA_AUDIOSRC_SET_CLIP)
 
-static const unsigned char ch_gi_awake_prefix[16] = {
-    0xff,0xc3,0x03,0xd1,0xfd,0x7b,0x09,0xa9,0xfc,0x6f,0x0a,0xa9,0xfa,0x67,0x0b,0xa9};
-static const unsigned char ch_chsel_start_prefix[16] = {
-    0xff,0x83,0x02,0xd1,0xe9,0x23,0x03,0x6d,0xfd,0x7b,0x04,0xa9,0xfc,0x6f,0x05,0xa9};
-static const unsigned char ch_getlsi_prefix[16] = {
-    0xff,0x43,0x01,0xd1,0xfe,0x67,0x01,0xa9,0xf8,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9};
-static const unsigned char ch_img_setcode_prefix[16] = {
-    0xfe,0x0f,0x1d,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0x08,0x1c,0x40,0xf9};
-static const unsigned char ch_imglow_setcode_prefix[16] = {
-    0xfe,0x0f,0x1d,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0x36,0x36,0x01,0xf0};
-static const unsigned char ch_imglow_setlowres_prefix[16] = {
-    0xfe,0x0f,0x1d,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0x16,0x36,0x01,0xf0};
-static const unsigned char ch_imglow_settrans_prefix[16] = {
-    0xe8,0x0f,0x1d,0xfc,0xfe,0x07,0x00,0xf9,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9};
-static const unsigned char ch_img_load_movenext_prefix[16] = {
-    0xfe,0x5f,0xbd,0xa9,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0xf4,0x35,0x01,0x90};
-static const unsigned char ch_audio_setclip_prefix[16] = {
-    0xfe,0x57,0xbe,0xa9,0xf4,0x4f,0x01,0xa9,0xf5,0x35,0x01,0xd0,0xa8,0xd6,0x7a,0x39};
-static const unsigned char ch_audio_update_prefix[16] = {
-    0xeb,0x2b,0xbb,0x6d,0xe9,0x23,0x01,0x6d,0xfe,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9};
-static const unsigned char ch_textasset_gettext_prefix[16] = {
-    0xfe,0x0f,0x1e,0xf8,0xf4,0x4f,0x01,0xa9,0x14,0x41,0x00,0x90,0x88,0x42,0x41,0x39};
+#define ch_gi_awake_prefix (g_ver->eng->ch_gi_awake_prefix)
+#define ch_chsel_start_prefix (g_ver->eng->ch_chsel_start_prefix)
+#define ch_getlsi_prefix (g_ver->eng->ch_getlsi_prefix)
+#define ch_img_setcode_prefix (g_ver->eng->ch_img_setcode_prefix)
+#define ch_imglow_setcode_prefix (g_ver->eng->ch_imglow_setcode_prefix)
+#define ch_imglow_setlowres_prefix (g_ver->eng->ch_imglow_setlowres_prefix)
+#define ch_imglow_settrans_prefix (g_ver->eng->ch_imglow_settrans_prefix)
+#define ch_img_load_movenext_prefix (g_ver->eng->ch_img_load_movenext_prefix)
+#define ch_audio_setclip_prefix (g_ver->eng->ch_audio_setclip_prefix)
+#define ch_audio_update_prefix (g_ver->eng->ch_audio_update_prefix)
+#define ch_textasset_gettext_prefix (g_ver->eng->ch_textasset_gettext_prefix)
 
 typedef Il2CppStringObj *(*fn_il2cpp_string_new)(const char *str);
 typedef Il2CppArrayObj *(*fn_il2cpp_array_new)(void *elemClass, uintptr_t length);

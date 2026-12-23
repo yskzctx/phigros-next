@@ -36,6 +36,21 @@ public final class Native {
         if (loaded) configureNative(kind, floor);
     }
 
+    /**
+     * Select the native offset table for the installed game build.
+     * Returns false when this build has no recovered offsets yet, in which case
+     * the module must stay inert instead of patching stale addresses.
+     */
+    public static boolean setVersion(int versionCode) {
+        return loaded && setVersionNative(versionCode);
+    }
+
+    /** Game builds this module can hook; empty when the library is not loaded. */
+    public static int[] supportedVersions() {
+        int[] codes = loaded ? supportedVersionsNative() : null;
+        return codes == null ? new int[0] : codes;
+    }
+
     public static void configureAutoplay(boolean on, int mode, int targetScore, int targetAcc, boolean blockTouch) {
         if (loaded) configureAutoplayNative(on, mode, targetScore, targetAcc, blockTouch);
     }
@@ -191,6 +206,8 @@ public final class Native {
             int perfect, int good, int bad, int miss, int combo,
             boolean earlyOn, int early, int late, int symbol);
     private static native int[] statusNative();
+    private static native boolean setVersionNative(int versionCode);
+    private static native int[] supportedVersionsNative();
     private static native int installOwnNative();
     private static native void unhookAllNative();
     private static native long baseAddressNative();
