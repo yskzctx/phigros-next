@@ -4,6 +4,17 @@
 
 > 使用前请务必阅读 [DISCLAIMER.md](DISCLAIMER.md) 中的免责声明与合规使用边界。
 
+## v1.0.6 更新内容
+
+- **自动游玩引擎重写为「真实触摸代打」**：引擎不再自己造判定，只决定**手指何时落下**。判定由游戏自己的 `ClickControl.Judge` / `DragControl.Judge` / `FlickControl.Judge` / `HoldControl.Judge` 用**真实关卡时钟**完成，命中粒子、长条拖尾、命中音效、Early/Late 计数与分数全部由游戏产生，四者不可能再互相矛盾。
+  - 判定窗口直接取自游戏：`JudgeControl.PerfectTimeRange` / `GoodTimeRange` / `BadTimeRange`（判定类 `+0xb8` 的 `+4` / `+8` / `+0xc`），按每个判定带的中点安排落点，并预留 `30% × Perfect 窗口` 的帧抖动余量。
+- **修复「全 AP 却出现 Bad」**：旧引擎在 `perfect_hook` 里直接调用 `bad_original()`，Bad 与「是否按早」毫无关系。现在只有手指真的落在 Good 窗口之外才会判成 Bad——这正是正常游玩里 Bad 的唯一来源。
+- **彻底移除时钟篡改与强制改判**：删掉 `progress+0x90`（关卡时钟）写入与 `auto_force_judge_override` 强制改判通路；反汇编核对新版 `auto_run_judge` 中对 `+0x90` 的写入为 **0 次**。
+- **自定义判定规则改为「落点」而非「改判」**：16 条区段 / 特定音符规则照旧，但语义变成「让手指按早或按晚到对应判定带」——`Perfect` 落在音符时刻，`Early/Late Good` 落在 Good 带，`Bad` 落在 Bad 带的早侧，`Miss` 则完全不按、由游戏自然判 Miss。
+- **保留原有全部能力**：All AP / 目标分数 / 目标 ACC 三种模式、防真机误触拦截、分数保底护航、皮肤命中特效均不变。
+
+> 说明：本次改动为 native 引擎重写，`auto_run_judge` 二进制体积由旧版 110,016 字节变为 109,752 字节；无真机可测环境（`adb` 无连接设备），行为验证以反汇编核对与逻辑推演为准。
+
 ## v1.0.5 更新内容
 
 - **适配 Phigros 4.2.0 (Build 163)**：重新推导玩法钩子与皮肤 / 自制章节引擎的全部偏移（`ScoreControl` / `LevelResultInfo` 等字段布局经核验与 4.1.0 一致），同时保留 4.1.0 (161) 支持，运行时按装机版本自动选择偏移表与数据资产。

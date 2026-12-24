@@ -17,3 +17,5 @@ build.py
 
 __pycache__/
 *.class
+libs/*.jar
+!libs/api-82.jar
